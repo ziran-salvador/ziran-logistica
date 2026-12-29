@@ -303,7 +303,8 @@ body.locked .app{display:none}
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <span id="sync">Sincronizado</span>
-      <span>Ziran Logística v1.2</span>
+      <a href="app.html" style="color:var(--navHi);font-weight:600;text-decoration:none">📱 App de campo (oficina e abastecimento)</a>
+      <span>Ziran Logística v1.4</span>
     </div>
   </aside>
   <div class="main">
@@ -486,7 +487,7 @@ function counts(){
   return Object.assign({exportacao:dl,armazenagem:S.lotes.filter(l=>l.saldo>0&&diasArm(l)>l.freeTime).length},fxCounts());
 }
 function renderNav(){const c=counts();c.usuarios=usersList.filter(u=>u.status==='pendente').length;let g='',h='';VIEWS.filter(allowed).forEach(v=>{if(v.g!==g){g=v.g;h+=`<div class="grp">${g}</div>`;}h+=`<a href="#${v.id}" class="${v.id===cur?'on':''}" data-v="${v.id}"><span>${v.nome}</span>${c[v.id]?`<span class="badge" title="Itens que precisam de atenção">${c[v.id]}</span>`:''}</a>`;});$('#nav').innerHTML=h;}
-function go(v){if(!VIEWS.find(x=>x.id===v)||!allowed(v))v='painel';cur=v;try{history.replaceState(null,'','#'+v);}catch(e){}render();window.scrollTo(0,0);}
+function go(v){if(!VIEWS.find(x=>x.id===v)||!allowed(v)){const f=VIEWS.filter(allowed);v=(ME&&ME.perfil==='campo'&&f.find(x=>x.id==='manutencao'))?'manutencao':(f[0]||{id:'painel'}).id;}cur=v;try{history.replaceState(null,'','#'+v);}catch(e){}render();window.scrollTo(0,0);}
 $('#nav').addEventListener('click',e=>{const a=e.target.closest('a[data-v]');if(!a)return;e.preventDefault();go(a.dataset.v);});
 function render(){renderNav();$('#title').textContent=VIEWS.find(v=>v.id===cur).nome;$('#view').innerHTML=R[cur]();bindView();decorateExports($('#view'));}
 function bindView(){}
@@ -1081,11 +1082,11 @@ RT.cli=(D,K)=>{
 };
 
 /* ============ ONLINE: Firebase (login, perfis e banco de dados) ============ */
-const EMPTY=()=>({v:1,bookings:[],containers:[],ots:[],lotes:[],ops:[],log:[],equip:[],abast:[],tanques:[],os:[],planos:[],pneus:[],itens:[],movest:[],compras:[],cad:{clientes:[],armadores:ARM.slice(),navios:[],motoristas:[],veiculos:[],fornecedores:[],config:{}},seq:{ot:0,ov:0,ds:0,lote:0,bk:0,c:0}});
+const EMPTY=()=>({v:1,bookings:[],containers:[],ots:[],lotes:[],ops:[],log:[],equip:[],abast:[],tanques:[],os:[],planos:[],pneus:[],itens:[],movest:[],compras:[],nfe:[],cad:{clientes:[],armadores:ARM.slice(),navios:[],motoristas:[],veiculos:[],fornecedores:[],config:{}},seq:{ot:0,ov:0,ds:0,lote:0,bk:0,c:0}});
 S=EMPTY();
 const OPS_COLS=['bookings','containers','ots','lotes','ops','log'];
-const COLS=OPS_COLS.concat(['equip','abast','tanques','os','planos','pneus','itens','movest','compras']);
-const PERFIS={admin:'Administrador',supervisor:'Supervisor',operador:'Operador'};
+const COLS=OPS_COLS.concat(['equip','abast','tanques','os','planos','pneus','itens','movest','compras','nfe']);
+const PERFIS={admin:'Administrador',supervisor:'Supervisor',operador:'Operador',campo:'Oficina / abastecimento'};
 let known={},knownMeta={},ME=null,USER=null,unsub=[],unsubMe=null,usersList=[],loadedSet=new Set(),inApp=false,pendingName='';
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const strip=o=>JSON.stringify(o,(k,v)=>(k==='_by'||k==='_at')?undefined:v);
@@ -1120,7 +1121,8 @@ function listen(){
   if(ME.perfil==='admin')unsub.push(db.collection('users').onSnapshot(qs=>{usersList=qs.docs.map(d=>Object.assign({uid:d.id},d.data()));if(cur==='usuarios')softRender();},fbErr));
 }
 /* perfis */
-const ROLES={importar:['admin','supervisor'],cadastros:['admin','supervisor'],usuarios:['admin']};
+const OPR=['admin','supervisor','operador'];
+const ROLES={importar:['admin','supervisor'],cadastros:['admin','supervisor'],usuarios:['admin'],painel:OPR,exportacao:OPR,conteineres:OPR,transporte:OPR,ovacao:OPR,prestacking:OPR,armazenagem:OPR,relatorios:OPR,compras:OPR};
 const allowed=v=>{const r=ROLES[v.id||v];return !r||(ME&&r.includes(ME.perfil));};
 /* telas de acesso */
 const AUTH=$('#auth');
@@ -1194,7 +1196,7 @@ R.usuarios=()=>{
     <td><select data-ustatus="${u.uid}" ${self?'disabled':''} aria-label="Situação de ${H(u.nome)}">${[['pendente','Pendente'],['ativo','Ativo'],['inativo','Inativo']].map(([k,l])=>`<option value="${k}" ${u.status===k?'selected':''}>${l}</option>`).join('')}</select></td>
     <td class="num small">${fmtDT(u.ultimoAcesso)}</td><td class="num small">${fmtD(u.criado)}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">Nenhum usuário.</td></tr>'}
   </tbody></table></div>
-  <div class="formula"><b>Perfis:</b> Operador lança e avança as operações · Supervisor também importa planilhas e edita cadastros · Administrador também aprova usuários e gerencia os dados do sistema. Para bloquear alguém, mude a situação para <b>Inativo</b>.</div></section>
+  <div class="formula"><b>Perfis:</b> Oficina / abastecimento usa o app de campo e vê só frota, manutenção, pneus e almoxarifado · Operador lança e avança as operações · Supervisor também importa planilhas e edita cadastros · Administrador também aprova usuários e gerencia os dados do sistema. Para bloquear alguém, mude a situação para <b>Inativo</b>.</div></section>
   <section class="panel"><header><h2>Dados do sistema</h2><button class="btn" data-act="backupXL">⬇ Baixar backup completo (Excel)</button></header><div class="pbody row">
   ${vazio?`<button class="btn" data-act="loadSample">Carregar dados de exemplo</button><span class="muted small">Útil para treinar a equipe antes de começar a operação real.</span>`:
    `<button class="btn danger" data-act="wipeAll">${armedDel?'Clique de novo para APAGAR TUDO':'Apagar todos os dados operacionais'}</button><span class="muted small">Remove bookings, contêineres, transportes, ovações/desovas, lotes e histórico. Usuários, cadastros, frota, manutenção, almoxarifado e compras continuam. Não tem como desfazer.</span>`}
@@ -1276,7 +1278,7 @@ const PLANO_PADRAO={
   _km:[['Troca de óleo do motor e filtro',10000,180],['Revisão de freios',20000,365],['Revisão geral',40000,365]],
   _h:[['Troca de óleo do motor e filtro',250,90],['Revisão geral',1000,365]]
 };
-const FX_COLS=['equip','abast','tanques','os','planos','pneus','itens','movest','compras'];
+const FX_COLS=['equip','abast','tanques','os','planos','pneus','itens','movest','compras','nfe'];
 const tt=v=>{if(!v)return null;const t=new Date(v).getTime();return isNaN(t)?null:t;};
 const r2=v=>Math.round((Number(v)||0)*100)/100;
 const brl=v=>v==null||isNaN(v)?'—':'R$ '+nf(v,2);
@@ -1397,7 +1399,7 @@ R.abastecimento=()=>{
     <div class="row"><button class="btn sm pri" data-fx="tqEntrada" data-id="${t.id}">+ Entrada (compra)</button><button class="btn sm" data-fx="tqMedicao" data-id="${t.id}">${p20?'Contagem':'Medição (régua)'}</button><button class="btn sm" data-fx="tqSC" data-id="${t.id}">Solicitar compra</button><button class="btn sm ghost" data-fx="tqEdit" data-id="${t.id}">⚙</button></div></div>`;}).join('')}</section>
   <section class="kpis">${kpiTile('Abastecimentos no mês',mesL.length,Object.entries(porComb).map(([k,v])=>`${k}: ${nf(v,0)} ${(COMB[k]||{un:''}).un}`).join(' · ')||'—')}${kpiTile('Custo de combustível no mês',brl(mesL.reduce((s,a)=>s+(Number(a.valor)||0),0)),'tanque interno a custo médio + postos')}
   ${kpiTile('Consumo fora do padrão',eqs.filter(x=>x.c.alerta).length,'último abastecimento acima de +25% da média',eqs.some(x=>x.c.alerta)?'crit':'')}${kpiTile('Equipamentos abastecidos no mês',new Set(mesL.map(a=>a.equipId)).size,'de '+eqs.length+' ativos')}</section>
-  <section class="panel"><header><h2>Consumo por equipamento</h2><span class="hint">Litros (ou cilindros) por hora de trabalho · veículos em km por litro</span><button class="btn pri" data-fx="abNovo">⛽ Lançar abastecimento</button></header>
+  <section class="panel"><header><h2>Consumo por equipamento</h2><span class="hint">Litros (ou cilindros) por hora de trabalho · veículos em km por litro</span><button class="btn" data-fx="nfeImp">📄 Entrada por NF-e (XML)</button><button class="btn pri" data-fx="abNovo">⛽ Lançar abastecimento</button></header>
   <div class="tw"><table><thead><tr><th>Equipamento</th><th>Combustível</th><th class="r">Leitura atual</th><th>Último abastecimento</th><th class="r">Consumo médio</th><th class="r">Último consumo</th><th>Situação</th><th class="r">Qtd. no mês</th><th class="r">Custo no mês</th></tr></thead><tbody>
   ${eqs.map(({e,c,q,v,u})=>`<tr class="click" data-fx="eqVer" data-id="${e.id}"><td><b class="mono">${H(e.codigo)}</b> <span class="muted small">${H(e.tipo)}</span></td><td class="small">${H(e.comb)}</td><td class="r num">${e.leitura!=null?nf(e.leitura)+' '+med(e):'—'}</td><td class="small">${u?fmtDT(u.data):'—'}</td>
    <td class="r num">${c.media!=null?nf(c.media,2)+' '+c.un:'—'}</td><td class="r num">${c.ultimo!=null?nf(c.ultimo,2):'—'}</td><td>${c.media==null?chipS('','Poucos dados'):c.alerta?chipS('crit','Fora do padrão'):chipS('ok','Normal')}</td><td class="r num">${nf(q,1)}</td><td class="r num">${brl(v)}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">Cadastre os equipamentos em “Equipamentos”.</td></tr>'}</tbody></table></div>
@@ -1578,7 +1580,7 @@ R.almoxarifado=()=>{
   return `<section class="kpis">${kpiTile('Itens cadastrados',ativos.length,IT_CATS.filter(c=>ativos.some(i=>i.cat===c)).length+' categorias')}${kpiTile('Abaixo do mínimo',abaixo.length,'precisam de compra',abaixo.length?'crit':'')}
   ${kpiTile('Valor em estoque',brl(ativos.reduce((s,i)=>s+Math.max(0,Number(i.saldo)||0)*(Number(i.custoMedio)||0),0)),'saldo × custo médio')}${kpiTile('Saídas no mês',brl(saidasMes.reduce((s,m)=>s+m.qtd*(m.custoUnit||0),0)),saidasMes.length+' retiradas')}</section>
   ${abaixo.length?`<section class="panel"><div class="pbody row"><span class="bad">${abaixo.length} item(ns) no estoque mínimo ou abaixo.</span><span class="spacer"></span><button class="btn pri" data-fx="itSCMin">Gerar solicitação de compra desses itens</button></div></section>`:''}
-  <section class="panel"><header><h2>Itens do almoxarifado</h2><input type="search" id="fxItQ" placeholder="Código, descrição, local…" value="${H(fxItQ)}" style="max-width:220px" aria-label="Buscar item"><select id="fxItCat" style="max-width:170px" aria-label="Categoria"><option value="">Todas as categorias</option>${IT_CATS.map(c=>`<option ${fxItCat===c?'selected':''}>${c}</option>`).join('')}</select><button class="btn pri" data-fx="itNovo">+ Novo item</button></header>
+  <section class="panel"><header><h2>Itens do almoxarifado</h2><input type="search" id="fxItQ" placeholder="Código, descrição, local…" value="${H(fxItQ)}" style="max-width:220px" aria-label="Buscar item"><select id="fxItCat" style="max-width:170px" aria-label="Categoria"><option value="">Todas as categorias</option>${IT_CATS.map(c=>`<option ${fxItCat===c?'selected':''}>${c}</option>`).join('')}</select><button class="btn" data-fx="nfeImp">📄 Importar NF-e (XML)</button><button class="btn pri" data-fx="itNovo">+ Novo item</button></header>
   <div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Categoria</th><th>Local</th><th class="r">Saldo</th><th class="r">Mínimo</th><th class="r">Custo médio</th><th class="r">Valor</th><th></th></tr></thead><tbody>
   ${L.map(i=>{const low=Number(i.min)>0&&Number(i.saldo)<=Number(i.min);return `<tr><td class="mono"><b>${H(i.codigo||'')}</b></td><td><a href="#" data-fx="itVer" data-id="${i.id}">${H(i.descricao)}</a></td><td class="small">${H(i.cat)}</td><td class="small mono">${H(i.local||'')}</td><td class="r">${chipS(low?'crit':'ok',nf(i.saldo,2)+' '+H(i.un))}</td><td class="r num">${nf(i.min,2)}</td><td class="r num">${brl(i.custoMedio)}</td><td class="r num">${brl(Math.max(0,Number(i.saldo)||0)*(Number(i.custoMedio)||0))}</td>
    <td><button class="btn sm pri" data-fx="itEntrada" data-id="${i.id}">Entrada</button> <button class="btn sm" data-fx="itSaida" data-id="${i.id}">Saída</button> <button class="btn sm ghost" data-fx="itAjuste" data-id="${i.id}">Inventário</button></td></tr>`;}).join('')||'<tr><td colspan="9" class="empty">Nenhum item. Comece por “+ Novo item”.</td></tr>'}</tbody></table></div></section>
@@ -1619,13 +1621,15 @@ R.compras=()=>{
   const forn=(S.cad&&S.cad.fornecedores)||[];
   return `<section class="kpis">${kpiTile('Aguardando aprovação',aguard.length,canApprove()?'com cotação escolhida':'supervisor ou administrador aprova',aguard.length&&canApprove()?'warn':'')}${kpiTile('Em cotação',and.filter(x=>x.status==='Em cotação'||x.status==='Solicitada').length,'solicitações abertas')}
   ${kpiTile('Pedidos a receber',and.filter(x=>x.status==='Pedido emitido'||x.status==='Recebida parcial').length,'pedidos emitidos')}${kpiTile('Compras recebidas no mês',brl(gastoMes),'valor das notas recebidas')}${kpiTile('Economia nas cotações',brl(econ),'90 dias · maior cotação − escolhida')}</section>
-  <section class="panel"><header><h2>Solicitações de compra</h2><span class="hint">Alçada: acima de ${brl(fxCfg().alcada)} só o administrador aprova</span>${ME&&ME.perfil==='admin'?'<button class="btn" data-fx="cfgEdit">⚙ Configurar</button>':''}<button class="btn pri" data-fx="scNova">+ Nova solicitação</button></header>
+  <section class="panel"><header><h2>Solicitações de compra</h2><span class="hint">Alçada: acima de ${brl(fxCfg().alcada)} só o administrador aprova</span>${ME&&ME.perfil==='admin'?'<button class="btn" data-fx="cfgEdit">⚙ Configurar</button>':''}<button class="btn" data-fx="nfeImp">📄 Importar NF-e (XML)</button><button class="btn pri" data-fx="scNova">+ Nova solicitação</button></header>
   <div class="pbody" style="padding-block:0"><div class="tabs"><button class="${fxScTab==='and'?'on':''}" data-fx="scTab" data-id="and">Em andamento (${and.length})</button><button class="${fxScTab==='fin'?'on':''}" data-fx="scTab" data-id="fin">Finalizadas</button></div></div>
   <div class="tw"><table><thead><tr><th>Nº</th><th>Data</th><th>Solicitante</th><th>Itens</th><th>Urgência</th><th>Situação</th><th class="r">Cotações</th><th>Fornecedor escolhido</th><th class="r">Valor</th><th>Pedido</th></tr></thead><tbody>
   ${L.map(x=>{const v=x.vencedora!=null?x.cotacoes[x.vencedora]:null;return `<tr class="click" data-fx="scVer" data-id="${x.id}"><td class="mono"><b>${H(x.id)}</b></td><td class="small">${fmtD(x.data)}</td><td class="small">${H(x.solicitante)}<div class="muted">${H(x.setor||'')}</div></td><td class="small">${H(scResumo(x)).slice(0,140)}</td><td>${x.urgencia==='Urgente'?chipS('crit','Urgente'):'<span class="small muted">Normal</span>'}</td><td>${scChip(x.status)}</td><td class="r num">${(x.cotacoes||[]).length}</td><td class="small">${H(v?v.fornecedor:'')}</td><td class="r num">${v?brl(v.valor):'—'}</td><td class="mono small">${H(x.pedido?x.pedido.num:'')}</td></tr>`;}).join('')||'<tr><td colspan="10" class="empty">Nenhuma solicitação.</td></tr>'}</tbody></table></div>
   <div class="formula"><b>Fluxo:</b> solicitação → cotações (o ideal são 3) → escolher a melhor → aprovação → pedido de compra → recebimento da nota. No recebimento, peças entram no almoxarifado e combustível entra no tanque automaticamente.</div></section>
   <section class="panel"><header><h2>Fornecedores</h2><button class="btn" data-fx="fnNovo">+ Fornecedor</button></header><div class="tw"><table><thead><tr><th>Nome</th><th>CNPJ</th><th>Categoria</th><th>Contato</th><th>Telefone</th><th>E-mail</th><th class="r">Compras (90 d)</th></tr></thead><tbody>
-  ${forn.map(f=>`<tr><td><b>${H(f.nome)}</b></td><td class="mono small">${H(f.cnpj||'')}</td><td class="small">${H(f.categoria||'')}</td><td class="small">${H(f.contato||'')}</td><td class="small num">${H(f.tel||'')}</td><td class="small">${H(f.email||'')}</td><td class="r num">${brl(S.compras.filter(x=>x.pedido&&x.pedido.fornecedor===f.nome&&tt(x.pedido.data)>=d90).reduce((s,x)=>s+(Number(x.pedido.valor)||0),0))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhum fornecedor cadastrado.</td></tr>'}</tbody></table></div></section>`;
+  ${forn.map(f=>`<tr><td><b>${H(f.nome)}</b></td><td class="mono small">${H(f.cnpj||'')}</td><td class="small">${H(f.categoria||'')}</td><td class="small">${H(f.contato||'')}</td><td class="small num">${H(f.tel||'')}</td><td class="small">${H(f.email||'')}</td><td class="r num">${brl(S.compras.filter(x=>x.pedido&&x.pedido.fornecedor===f.nome&&tt(x.pedido.data)>=d90).reduce((s,x)=>s+(Number(x.pedido.valor)||0),0))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhum fornecedor cadastrado.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Notas fiscais importadas (XML)</h2><span class="hint">Últimas 50</span><button class="btn" data-fx="nfeImp">📄 Importar NF-e (XML)</button></header><div class="tw"><table><thead><tr><th>Nota</th><th>Emissão</th><th>Fornecedor</th><th>CNPJ</th><th class="r">Itens</th><th class="r">Valor</th><th>Pedido</th><th>Importada por</th></tr></thead><tbody>
+  ${fxSort(S.nfe||[],'importadoEm',true).slice(0,50).map(z=>`<tr><td class="mono"><b>${H(z.numero)}${z.serie?'-'+H(z.serie):''}</b></td><td class="small">${fmtD(z.data)}</td><td>${H(z.emitente)}</td><td class="mono small">${H(z.cnpj)}</td><td class="r num">${nf(z.itens)}</td><td class="r num">${brl(z.valor)}</td><td class="mono small">${H(z.scId||'avulsa')}</td><td class="small">${H(z.importadoPor||'')}<div class="muted">${fmtDT(z.importadoEm)}</div></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Nenhuma nota importada ainda.</td></tr>'}</tbody></table></div></section>`;
 };
 function scItemOpts(){return [{v:'',l:'— Outro item (descrever abaixo) —'},...S.tanques.map(t=>({v:'TQ:'+t.id,l:'⛽ '+t.comb+' (vai para o '+t.nome+')'})),...S.itens.filter(i=>i.ativo!==false).sort((a,b)=>String(a.descricao).localeCompare(b.descricao)).map(i=>({v:i.id,l:`${i.codigo?i.codigo+' · ':''}${i.descricao} (saldo ${nf(i.saldo,2)} ${i.un})`}))];}
 function scItemFrom(o){if(o.itemId&&o.itemId.startsWith('TQ:')){const t=tqById(o.itemId.slice(3));return {itemId:o.itemId,desc:t.comb,un:t.id==='P20'?'cil.':'L',qtd:o.qtd};}
@@ -1642,7 +1646,7 @@ function scDrawer(id){openDrawer(()=>{const x=scById(id);if(!x)return '';const e
   ${x.pedido?`<button class="btn" data-fx="pcPrint" data-id="${x.id}">Imprimir pedido</button>`:''}<button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
   <div class="dbody"><div class="row">${podeAprovar?`<button class="btn pri" data-fx="scAprovar" data-id="${x.id}">✔ Aprovar compra</button><button class="btn danger" data-fx="scReprovar" data-id="${x.id}">Reprovar</button>`:''}
    ${canApprove()&&x.status==='Em cotação'&&x.vencedora!=null&&!podeAprovar?`<span class="small bad">Valor acima da alçada de ${brl(alc)}: só o administrador aprova.</span>`:''}${!canApprove()&&x.status==='Em cotação'&&x.vencedora!=null?'<span class="small muted">Aguardando aprovação de um supervisor ou administrador.</span>':''}
-   ${x.status==='Aprovada'?`<button class="btn pri" data-fx="pcEmitir" data-id="${x.id}">Emitir pedido de compra</button>`:''}${['Pedido emitido','Recebida parcial'].includes(x.status)?`<button class="btn pri" data-fx="scReceber" data-id="${x.id}">📦 Registrar recebimento</button>`:''}
+   ${x.status==='Aprovada'?`<button class="btn pri" data-fx="pcEmitir" data-id="${x.id}">Emitir pedido de compra</button>`:''}${['Pedido emitido','Recebida parcial'].includes(x.status)?`<button class="btn pri" data-fx="scReceber" data-id="${x.id}">📦 Registrar recebimento</button><button class="btn pri" data-fx="nfeImp" data-id="${x.id}">📄 Receber pela NF-e (XML)</button>`:''}
    ${!['Recebida','Cancelada','Reprovada'].includes(x.status)?`<button class="btn danger" data-fx="scCancelar" data-id="${x.id}">Cancelar</button>`:''}</div>
   <section class="panel"><div class="pbody"><b>Justificativa:</b> ${H(x.justificativa||'')}${x.aprovadoPor?`<br><b>Aprovado por:</b> ${H(x.aprovadoPor)} em ${fmtDT(x.aprovadoEm)}`:''}${x.motivo?`<br><b>Motivo:</b> ${H(x.motivo)}`:''}</div></section>
   <section class="panel"><header><h2>Itens</h2>${ed?`<button class="btn sm" data-fx="scAddItem" data-id="${x.id}">+ Item</button>`:''}</header><div class="tw"><table><thead><tr><th>Item</th><th class="r">Quantidade</th><th>Destino ao receber</th><th class="r">Recebido</th><th></th></tr></thead><tbody>
@@ -1696,10 +1700,99 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-fx]');if(!
     pnTela:()=>{fxPnEq=id;closeAll();go('pneus');},pnNovo,pnTrocar:()=>pnTrocar(id,b.dataset.pos),pnRecap:()=>pnSet(id,'Recapagem','Enviado para recapagem'),pnSucata:()=>pnSet(id,'Sucata','Enviado para sucata'),pnVoltou:()=>pnVoltou(id),pnSulco:()=>pnSulco(id),pnHist:()=>pnHist(id),
     itNovo,itEdit:()=>itEdit(id),itEntrada:()=>itEntrada(id),itSaida:()=>itSaida(id),itAjuste:()=>itAjuste(id),itVer:()=>itVer(id),itSCMin,
     scNova:()=>scNova(),scVer:()=>scDrawer(id),scTab:()=>{fxScTab=id;render();},scAddItem:()=>scAddItem(id),scRemItem:()=>{const x=scById(id);x.itens.splice(Number(b.dataset.k),1);x.vencedora=null;refresh();},scCot:()=>scCot(id),scEscolher:()=>scEscolher(id,b.dataset.k),
-    scAprovar:()=>scAprovar(id),scReprovar:()=>scReprovar(id),scCancelar:()=>scCancelar(id),pcEmitir:()=>pcEmitir(id),pcPrint:()=>pcPrint(id),scReceber:()=>scReceber(id),fnNovo,cfgEdit};
+    scAprovar:()=>scAprovar(id),scReprovar:()=>scReprovar(id),scCancelar:()=>scCancelar(id),pcEmitir:()=>pcEmitir(id),pcPrint:()=>pcPrint(id),scReceber:()=>scReceber(id),nfeImp:()=>nfeAbrir(id),fnNovo,cfgEdit};
   if(A[fx]){e.stopPropagation();A[fx]();}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='fxAbEq'){fxAbEq=t.value;render();}if(t.id==='fxAbPer'){fxAbPer=+t.value;render();}if(t.id==='fxPnEq'){fxPnEq=t.value;render();}if(t.id==='fxItCat'){fxItCat=t.value;render();}});
 let fxQT;document.addEventListener('input',e=>{const t=e.target;if(t.id==='fxEqQ'||t.id==='fxItQ'){clearTimeout(fxQT);fxQT=setTimeout(()=>{if(t.id==='fxEqQ')fxEqQ=t.value;else fxItQ=t.value;const pos=t.selectionStart;render();const n=$('#'+t.id);if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(_){}}},250);}});
+
+/* ================= IMPORTAR NF-e (XML) ================= */
+let NFE=null;
+const nfeNum=v=>{const n=Number(String(v||'').trim());return isNaN(n)?0:n;};
+function nfeParse(txt){const x=new DOMParser().parseFromString(txt,'application/xml');if(x.getElementsByTagName('parsererror').length)throw new Error('O arquivo não é um XML válido.');
+  const all=(el,t)=>el?[...el.getElementsByTagNameNS('*',t)]:[];const one=(el,t)=>all(el,t)[0];const g=(el,t)=>{const n=one(el,t);return n?n.textContent.trim():'';};
+  const inf=one(x,'infNFe');if(!inf)throw new Error('Este XML não é de uma NF-e (nota fiscal eletrônica de produto).');
+  const chave=(inf.getAttribute('Id')||'').replace(/^NFe/,'')||g(x,'chNFe');
+  const emit=one(inf,'emit'),ide=one(inf,'ide'),tot=one(inf,'ICMSTot');
+  const itens=all(inf,'det').map((d,i)=>{const p=one(d,'prod'),im=one(d,'imposto');
+    const vProd=nfeNum(g(p,'vProd')),extra=nfeNum(g(p,'vFrete'))+nfeNum(g(p,'vSeg'))+nfeNum(g(p,'vOutro'))-nfeNum(g(p,'vDesc'))+nfeNum(g(one(im,'IPI'),'vIPI'))+nfeNum(g(one(im,'ICMS'),'vICMSST'));
+    return {n:Number(d.getAttribute('nItem'))||i+1,cProd:g(p,'cProd'),ean:g(p,'cEAN'),xProd:g(p,'xProd'),ncm:g(p,'NCM'),cfop:g(p,'CFOP'),uCom:g(p,'uCom'),qCom:nfeNum(g(p,'qCom')),vUn:nfeNum(g(p,'vUnCom')),vProd,custo:r2(vProd+extra)};});
+  if(!itens.length)throw new Error('A nota não tem itens.');
+  return {chave,numero:g(ide,'nNF'),serie:g(ide,'serie'),data:g(ide,'dhEmi')||g(ide,'dEmi'),cnpj:g(emit,'CNPJ')||g(emit,'CPF'),nome:g(emit,'xNome'),fant:g(emit,'xFant'),fone:g(one(emit,'enderEmit'),'fone'),valor:nfeNum(g(tot,'vNF')),itens};}
+function nfeGuess(n,it){const cn=String(n.cnpj),cp=norm(it.cProd),xd=norm(it.xProd);
+  const prev=S.itens.find(i=>i.ativo!==false&&(i.refsFornec||[]).some(r=>r.cnpj===cn&&norm(r.cProd)===cp));if(prev)return {dest:prev.id,fator:(prev.refsFornec.find(r=>r.cnpj===cn&&norm(r.cProd)===cp).fator)||1};
+  const isDiesel=/diesel|oleo diesel|^27101921|^27101259/.test(xd+' '+it.ncm);
+  if(/glp|gas liquefeito|p ?13|p ?20|propano/.test(xd)&&tqById('P20'))return {dest:'TQ:P20',fator:/^kg$/i.test(it.uCom)?0.05:1};
+  if(isDiesel&&/s ?-?10\b/.test(xd)&&tqById('S10'))return {dest:'TQ:S10',fator:1};
+  if(isDiesel&&/s ?-?500/.test(xd)&&tqById('S500'))return {dest:'TQ:S500',fator:1};
+  const byCod=S.itens.find(i=>i.ativo!==false&&i.codigo&&norm(i.codigo)===cp);if(byCod)return {dest:byCod.id,fator:1};
+  const byDesc=S.itens.find(i=>i.ativo!==false&&norm(i.descricao)===xd);if(byDesc)return {dest:byDesc.id,fator:1};
+  return {dest:'NOVO',fator:1};}
+const nfeCat=it=>{const n=it.ncm||'';if(/^2710/.test(n))return /diesel/i.test(it.xProd)?'Outros':'Lubrificantes';if(/^401[12]/.test(n))return 'Pneus e câmaras';if(/^8421/.test(n))return 'Filtros';if(/^85/.test(n))return 'Elétrica';if(/^7318|^7320/.test(n))return 'Ferragens';if(/^6403|^6506|^4015|^6116/.test(n))return 'EPI';return 'Peças';};
+const nfeUn=u=>{u=norm(u);return ({un:'un',und:'un',unid:'un',pc:'pç',pca:'pç',peca:'pç',lt:'L',l:'L',litro:'L',kg:'kg',m:'m',mt:'m',cx:'cx',par:'par',jg:'jogo',gl:'galão',bd:'balde'})[u]||u||'un';};
+function nfeAbrir(scId){NFE={scId:scId||'',step:'arquivo'};nfeDrawer();}
+function nfeCarregar(file){if(!file)return;if(!/\.xml$/i.test(file.name)&&file.type&&!/xml/.test(file.type)){toast('Escolha o arquivo .xml da nota (não o PDF/DANFE)');return;}
+  const fr=new FileReader();fr.onload=()=>{try{const n=nfeParse(String(fr.result));
+    const dup=S.nfe.find(z=>z.chave&&z.chave===n.chave);
+    n.linhas=n.itens.map(it=>Object.assign({},it,nfeGuess(n,it),{cat:nfeCat(it)}));
+    const scs=S.compras.filter(x=>['Pedido emitido','Recebida parcial','Aprovada'].includes(x.status));
+    const fornAlvo=((S.cad&&S.cad.fornecedores)||[]).find(f=>f.cnpj&&String(f.cnpj).replace(/\D/g,'')===String(n.cnpj));
+    const sc=NFE.scId?scById(NFE.scId):scs.find(x=>x.pedido&&(fornAlvo&&x.pedido.fornecedor===fornAlvo.nome||norm(n.nome).includes(norm(x.pedido.fornecedor).split(' ')[0])));
+    NFE=Object.assign(NFE,{step:'conferir',nf:n,dup,scId:sc?sc.id:'',completo:true,fileName:file.name});nfeDrawer();}
+    catch(e){toast(e.message||'Não consegui ler este XML');}};fr.readAsText(file);}
+function nfeDestOpts(sel){const o=[['NOVO','➕ Criar item novo no almoxarifado'],...S.tanques.map(t=>['TQ:'+t.id,'⛽ '+t.nome]),['IGNORAR','Não entra no estoque (serviço / uso direto)']];
+  const its=S.itens.filter(i=>i.ativo!==false).sort((a,b)=>String(a.descricao).localeCompare(b.descricao));
+  return o.map(([v,l])=>`<option value="${H(v)}" ${sel===v?'selected':''}>${H(l)}</option>`).join('')+`<optgroup label="Itens do almoxarifado">${its.map(i=>`<option value="${i.id}" ${sel===i.id?'selected':''}>${H((i.codigo?i.codigo+' · ':'')+i.descricao+' ('+i.un+')')}</option>`).join('')}</optgroup>`;}
+function nfeDrawer(){openDrawer(()=>{if(!NFE)return '';
+  const head=t=>`<header><div style="flex:1"><div class="muted small">Nota fiscal eletrônica de fornecedor</div><h2>${t}</h2></div><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>`;
+  if(NFE.step==='arquivo')return head('Importar NF-e (XML)')+`<div class="dbody"><label class="drop" data-nfedrop for="nfeFile"><b>Arraste o arquivo XML da nota aqui ou clique para escolher</b><span class="muted small">Arquivo .xml que o fornecedor manda por e-mail junto com o PDF (DANFE)</span><input type="file" id="nfeFile" accept=".xml,text/xml,application/xml" hidden></label>
+   <section class="panel"><div class="pbody small"><b>O que acontece ao importar:</b><br>• Peças e materiais entram no almoxarifado com o custo da nota (inclui frete, IPI e ST de cada item).<br>• Diesel S10, S500 e GLP entram direto no tanque.<br>• Se houver pedido de compra desse fornecedor, ele é marcado como recebido.<br>• O sistema aprende: na próxima nota do mesmo fornecedor, os itens já vêm ligados.<br>• A mesma nota não entra duas vezes.</div></section></div>`;
+  const n=NFE.nf;const scs=S.compras.filter(x=>['Pedido emitido','Recebida parcial','Aprovada'].includes(x.status)||x.id===NFE.scId);
+  return head(`NF ${H(n.numero)}${n.serie?'-'+H(n.serie):''} · ${H(n.fant||n.nome)}`)+`<div class="dbody">
+  ${NFE.dup?`<section class="panel"><div class="pbody bad">⚠ Esta nota já foi importada em ${fmtDT(NFE.dup.importadoEm)} por ${H(NFE.dup.importadoPor||'')}. Não é possível importar de novo.</div></section>`:''}
+  <section class="panel"><div class="pbody facts"><div><small>Fornecedor</small><b>${H(n.nome)}</b></div><div><small>CNPJ</small><b class="mono">${H(n.cnpj)}</b></div><div><small>Emissão</small><b>${fmtDT(n.data)}</b></div><div><small>Valor total da nota</small><b>${brl(n.valor)}</b></div><div><small>Itens</small><b>${n.linhas.length}</b></div><div><small>Chave</small><b class="mono small" style="word-break:break-all">${H(n.chave)}</b></div></div></section>
+  <section class="panel"><header><h2>Ligar a um pedido de compra</h2></header><div class="pbody row"><select data-nfe="scId" style="max-width:420px"><option value="">— Sem pedido (entrada avulsa) —</option>${scs.map(x=>`<option value="${x.id}" ${NFE.scId===x.id?'selected':''}>${H(x.id)} · ${H(x.pedido?x.pedido.num+' · '+x.pedido.fornecedor:'sem pedido')} · ${H(scResumo(x).slice(0,60))}</option>`).join('')}</select>
+   ${NFE.scId?`<label class="row small"><input type="checkbox" data-nfe="completo" ${NFE.completo?'checked':''}> Pedido chegou completo</label>`:''}</div></section>
+  <section class="panel"><header><h2>Itens da nota</h2><span class="hint">Confira para onde vai cada item. “Fator” converte a unidade da nota para a unidade do estoque (ex.: caixa com 12 → fator 12).</span></header><div class="tw"><table><thead><tr><th>#</th><th>Produto na nota</th><th class="r">Qtd. na nota</th><th class="r">Custo do item</th><th>Vai para</th><th class="r">Fator</th><th class="r">Entra no estoque</th><th class="r">Custo unit.</th></tr></thead><tbody>
+  ${n.linhas.map((l,k)=>{const q=r2(l.qCom*(Number(l.fator)||1));const tq=String(l.dest).startsWith('TQ:'),dest=l.dest==='NOVO'?null:itById(l.dest);const unEst=tq?(l.dest==='TQ:P20'?'cil.':'L'):dest?dest.un:nfeUn(l.uCom);
+    return `<tr><td class="num">${l.n}</td><td><b>${H(l.xProd)}</b><div class="muted small mono">cód. ${H(l.cProd)} · NCM ${H(l.ncm)}</div></td><td class="r num">${nf(l.qCom,l.qCom%1?3:0)} ${H(l.uCom)}</td><td class="r num">${brl(l.custo)}</td>
+     <td><select data-nfe="dest" data-k="${k}" style="min-width:220px">${nfeDestOpts(l.dest)}</select>${l.dest==='NOVO'?`<select data-nfe="cat" data-k="${k}" style="margin-top:4px">${IT_CATS.map(c=>`<option ${l.cat===c?'selected':''}>${c}</option>`).join('')}</select>`:''}</td>
+     <td class="r"><input type="number" step="any" min="0" data-nfe="fator" data-k="${k}" value="${H(l.fator)}" style="width:80px" ${l.dest==='IGNORAR'?'disabled':''}></td><td class="r num" data-nq="${k}" data-un="${H(unEst)}">${l.dest==='IGNORAR'?'—':nf(q,2)+' '+H(unEst)}</td><td class="r num" data-ncu="${k}">${l.dest==='IGNORAR'||!q?'—':brl(l.custo/q)}</td></tr>`;}).join('')}
+  </tbody></table></div></section>
+  <div class="row"><span class="spacer"></span><button class="btn" data-nfego="arquivo">Escolher outro XML</button><button class="btn pri" data-nfego="confirmar" ${NFE.dup?'disabled':''}>✔ Confirmar entrada da nota</button></div></div>`;});}
+function nfeConfirmar(){const n=NFE.nf;if(NFE.dup)return;const bad=n.linhas.find(l=>l.dest!=='IGNORAR'&&!(Number(l.fator)>0));if(bad){toast('Item '+bad.n+': o fator precisa ser maior que zero');return;}const forn=n.fant||n.nome;const resumo={itens:0,tanque:0,novos:0};
+  const cads=(S.cad&&S.cad.fornecedores)||[];let f=cads.find(z=>z.cnpj&&String(z.cnpj).replace(/\D/g,'')===n.cnpj)||cads.find(z=>norm(z.nome)===norm(n.nome)||norm(z.nome)===norm(n.fant));
+  if(!f){f={nome:n.nome,cnpj:n.cnpj,tel:n.fone||'',categoria:''};S.cad.fornecedores=cads.concat([f]);}else if(!f.cnpj)f.cnpj=n.cnpj;
+  const ref='NF '+n.numero;const porItem={};
+  n.linhas.forEach(l=>{if(l.dest==='IGNORAR')return;const q=r2(l.qCom*(Number(l.fator)||1));if(!(q>0))return;const cu=l.custo/q;
+    if(String(l.dest).startsWith('TQ:')){const t=tqById(l.dest.slice(3));if(!t)return;tqMove(t,q,cu);if(t.id==='P20')t.vazios=Math.max(0,(Number(t.vazios)||0)-q);
+      S.abast.push({id:nextId('ab','AB'),tipo:'Entrada',data:n.data?iso(new Date(n.data)):iso(now()),tanqueId:t.id,comb:t.comb,qtd:q,valor:r2(l.custo),custoUnit:r2(cu),nf:n.numero,fornecedor:f.nome,origem:'NF-e importada',resp:ME&&ME.nome||'',chave:n.chave});
+      log(t.nome,`Entrada de ${nf(q)} pela NF ${n.numero} (${f.nome})`);resumo.tanque++;porItem[l.dest]=(porItem[l.dest]||0)+q;return;}
+    let it=l.dest==='NOVO'?null:itById(l.dest);
+    if(!it){it={id:nextId('it','IT'),codigo:'',descricao:l.xProd,cat:l.cat||'Peças',un:nfeUn(l.uCom),min:0,local:'',saldo:0,custoMedio:0,ativo:true,refsFornec:[]};S.itens.push(it);resumo.novos++;}
+    it.refsFornec=(it.refsFornec||[]).filter(r=>!(r.cnpj===n.cnpj&&norm(r.cProd)===norm(l.cProd))).concat([{cnpj:n.cnpj,cProd:l.cProd,fator:Number(l.fator)||1}]);
+    itMove(it,'Entrada',q,cu,ref,f.nome);resumo.itens++;porItem[it.id]=(porItem[it.id]||0)+q;});
+  const sc=NFE.scId&&scById(NFE.scId);
+  if(sc){const qs=sc.itens.map(i=>porItem[i.itemId]?(()=>{const v=Math.min(porItem[i.itemId],i.qtd);porItem[i.itemId]-=v;return v;})():0);
+    sc.recebimentos=(sc.recebimentos||[]).concat([{data:iso(now()),nf:n.numero,valor:n.valor,qtds:qs,por:ME&&ME.nome||'',chave:n.chave}]);
+    if(!sc.pedido){sc.pedido={num:nextId('pc','PC'),data:iso(now()),fornecedor:f.nome,valor:n.valor,prazo:null,entrega:'Ziran Salvador',cond:'',obs:'Pedido registrado pela NF-e',por:ME&&ME.nome||''};}
+    const ok=NFE.completo||sc.itens.every((i,k)=>sc.recebimentos.reduce((s,r)=>s+(Number((r.qtds||[])[k])||0),0)>=i.qtd-0.0001);sc.status=ok?'Recebida':'Recebida parcial';
+    log(sc.id,`Recebimento pela NF-e ${n.numero} · ${brl(n.valor)}${ok?'':' (parcial)'}`);}
+  S.nfe.push({id:nextId('nf','NFE'),chave:n.chave,numero:n.numero,serie:n.serie,emitente:f.nome,cnpj:n.cnpj,data:n.data?iso(new Date(n.data)):null,valor:n.valor,itens:n.linhas.length,scId:sc?sc.id:'',importadoPor:ME&&ME.nome||'',importadoEm:iso(now())});
+  log(ref,`NF-e importada: ${f.nome} · ${brl(n.valor)} · ${resumo.itens} item(ns) no almoxarifado${resumo.tanque?' · '+resumo.tanque+' no tanque':''}`);
+  NFE=null;closeAll();refresh();toast(`NF ${n.numero} importada: ${resumo.itens} item(ns) no estoque${resumo.novos?` (${resumo.novos} novo(s))`:''}${resumo.tanque?`, ${resumo.tanque} no tanque`:''}${sc?' · '+sc.id+' '+sc.status.toLowerCase():''}`);}
+document.addEventListener('change',e=>{const t=e.target;if(!NFE)return;
+  if(t.id==='nfeFile'&&t.files[0]){nfeCarregar(t.files[0]);return;}
+  const k=t.dataset.nfe;if(!k)return;const i=Number(t.dataset.k);
+  if(k==='scId')NFE.scId=t.value;else if(k==='completo')NFE.completo=t.checked;
+  else if(k==='dest'){const l=NFE.nf.linhas[i];l.dest=t.value;if(t.value==='TQ:P20'&&/^kg$/i.test(l.uCom))l.fator=0.05;else if(String(t.value).startsWith('TQ:')||t.value==='NOVO')l.fator=1;
+    else{const it=itById(t.value);const r=it&&(it.refsFornec||[]).find(x=>x.cnpj===NFE.nf.cnpj&&norm(x.cProd)===norm(l.cProd));l.fator=r?r.fator:1;}}
+  else if(k==='fator')return;else if(k==='cat')NFE.nf.linhas[i].cat=t.value;
+  const dw=document.querySelector('.drawer'),sy=dw?dw.scrollTop:0;paintDrawer();const d2=document.querySelector('.drawer');if(d2)d2.scrollTop=sy;});
+document.addEventListener('input',e=>{const t=e.target;if(!NFE||t.dataset.nfe!=='fator')return;const i=Number(t.dataset.k),l=NFE.nf.linhas[i];l.fator=Number(String(t.value).replace(',','.'))||0;const q=r2(l.qCom*l.fator);
+  const a=document.querySelector(`[data-nq="${i}"]`),c=document.querySelector(`[data-ncu="${i}"]`);if(a)a.textContent=nf(q,2)+' '+a.dataset.un;if(c)c.textContent=q?brl(l.custo/q):'—';});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-nfego]');if(!b||!NFE)return;if(b.dataset.nfego==='arquivo'){NFE={scId:NFE.scId,step:'arquivo'};paintDrawer();}else if(b.dataset.nfego==='confirmar')nfeConfirmar();});
+document.addEventListener('dragover',e=>{const d=e.target.closest&&e.target.closest('[data-nfedrop]');if(d){e.preventDefault();d.classList.add('over');}});
+document.addEventListener('drop',e=>{const d=e.target.closest&&e.target.closest('[data-nfedrop]');if(d){e.preventDefault();d.classList.remove('over');nfeCarregar(e.dataTransfer.files[0]);}});
 
 /* ============ eventos ============ */
 document.addEventListener('click',e=>{
