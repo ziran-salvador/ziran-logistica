@@ -270,6 +270,14 @@ body.locked .app{display:none}
   body.pdoc .app,body.pdoc #layer,body.pdoc .ov.center{display:none!important}
   body.pdoc #printArea{display:block!important}
 }
+.tqs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.tq{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:7px}
+.tq.low{border-color:var(--crit)}
+.tqv{font-family:var(--f-disp);font-size:30px;font-weight:800;line-height:1}.tqv small{font-size:13px;font-weight:500;color:var(--muted)}
+.pngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.pnpos{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:4px;background:var(--surface)}
+.pnpos.vazio{border-left-color:var(--line);background:var(--surface2)}.pnpos.low{border-left-color:var(--crit)}
+.pnpos small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 @media (max-width:860px){
   .app{grid-template-columns:1fr}
   .side{position:static;height:auto;padding-block:10px 6px}
@@ -295,7 +303,7 @@ body.locked .app{display:none}
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <span id="sync">Sincronizado</span>
-      <span>Ziran Logística v1.0</span>
+      <span>Ziran Logística v1.2</span>
     </div>
   </aside>
   <div class="main">
@@ -461,6 +469,12 @@ const VIEWS=[
   {id:'ovacao',nome:'Ovação / Desova',g:'Operação'},
   {id:'prestacking',nome:'Pré-stacking',g:'Operação'},
   {id:'armazenagem',nome:'Armazenagem',g:'Operação'},
+  {id:'frota',nome:'Equipamentos',g:'Frota e suprimentos'},
+  {id:'abastecimento',nome:'Abastecimento',g:'Frota e suprimentos'},
+  {id:'manutencao',nome:'Manutenção',g:'Frota e suprimentos'},
+  {id:'pneus',nome:'Pneus',g:'Frota e suprimentos'},
+  {id:'almoxarifado',nome:'Almoxarifado',g:'Frota e suprimentos'},
+  {id:'compras',nome:'Compras',g:'Frota e suprimentos'},
   {id:'relatorios',nome:'Relatórios',g:'Análise'},
   {id:'importar',nome:'Importar dados',g:'Dados'},
   {id:'cadastros',nome:'Cadastros',g:'Dados'},
@@ -469,7 +483,7 @@ const VIEWS=[
 let cur='painel';
 function counts(){
   let dl=0;S.bookings.forEach(b=>{const s=bookingState(b);if(!s.encerrado&&(['venc','crit'].includes(s.uD)||['venc','crit'].includes(s.uC)))dl++;});
-  return {exportacao:dl,armazenagem:S.lotes.filter(l=>l.saldo>0&&diasArm(l)>l.freeTime).length};
+  return Object.assign({exportacao:dl,armazenagem:S.lotes.filter(l=>l.saldo>0&&diasArm(l)>l.freeTime).length},fxCounts());
 }
 function renderNav(){const c=counts();c.usuarios=usersList.filter(u=>u.status==='pendente').length;let g='',h='';VIEWS.filter(allowed).forEach(v=>{if(v.g!==g){g=v.g;h+=`<div class="grp">${g}</div>`;}h+=`<a href="#${v.id}" class="${v.id===cur?'on':''}" data-v="${v.id}"><span>${v.nome}</span>${c[v.id]?`<span class="badge" title="Itens que precisam de atenção">${c[v.id]}</span>`:''}</a>`;});$('#nav').innerHTML=h;}
 function go(v){if(!VIEWS.find(x=>x.id===v)||!allowed(v))v='painel';cur=v;try{history.replaceState(null,'','#'+v);}catch(e){}render();window.scrollTo(0,0);}
@@ -1067,9 +1081,10 @@ RT.cli=(D,K)=>{
 };
 
 /* ============ ONLINE: Firebase (login, perfis e banco de dados) ============ */
-const EMPTY=()=>({v:1,bookings:[],containers:[],ots:[],lotes:[],ops:[],log:[],cad:{clientes:[],armadores:ARM.slice(),navios:[],motoristas:[],veiculos:[]},seq:{ot:0,ov:0,ds:0,lote:0,bk:0,c:0}});
+const EMPTY=()=>({v:1,bookings:[],containers:[],ots:[],lotes:[],ops:[],log:[],equip:[],abast:[],tanques:[],os:[],planos:[],pneus:[],itens:[],movest:[],compras:[],cad:{clientes:[],armadores:ARM.slice(),navios:[],motoristas:[],veiculos:[],fornecedores:[],config:{}},seq:{ot:0,ov:0,ds:0,lote:0,bk:0,c:0}});
 S=EMPTY();
-const COLS=['bookings','containers','ots','lotes','ops','log'];
+const OPS_COLS=['bookings','containers','ots','lotes','ops','log'];
+const COLS=OPS_COLS.concat(['equip','abast','tanques','os','planos','pneus','itens','movest','compras']);
 const PERFIS={admin:'Administrador',supervisor:'Supervisor',operador:'Operador'};
 let known={},knownMeta={},ME=null,USER=null,unsub=[],unsubMe=null,usersList=[],loadedSet=new Set(),inApp=false,pendingName='';
 const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -1094,10 +1109,10 @@ function save(){
 }
 let srT;function softRender(){clearTimeout(srT);srT=setTimeout(()=>{if(!inApp)return;const ae=document.activeElement;if(ae&&ae.closest&&ae.closest('#view')&&ae.matches('input,select,textarea')){softRender();return;}render();if(drawerFn)paintDrawer();},250);}
 function stopListen(){unsub.forEach(u=>{try{u();}catch(e){}});unsub=[];loadedSet=new Set();}
-function loaded(k){const first=loadedSet.size<8;loadedSet.add(k);if(loadedSet.size>=8&&first){const h0=(location.hash||'').slice(1);go(VIEWS.find(v=>v.id===h0&&allowed(v))?h0:'painel');}else if(loadedSet.size>=8)softRender();}
+function loaded(k){const NL=COLS.length+2;const first=loadedSet.size<NL;loadedSet.add(k);if(loadedSet.size>=NL&&first){const h0=(location.hash||'').slice(1);go(VIEWS.find(v=>v.id===h0&&allowed(v))?h0:'painel');}else if(loadedSet.size>=NL)softRender();}
 function listen(){
   stopListen();
-  COLS.forEach(col=>{let q=db.collection(col);if(col==='log')q=q.orderBy('ts','desc').limit(800);
+  COLS.forEach(col=>{let q=db.collection(col);if(col==='log')q=q.orderBy('ts','desc').limit(800);if(col==='abast'||col==='movest')q=q.orderBy('data','desc').limit(3000);
     unsub.push(q.onSnapshot(qs=>{const old=new Map((S[col]||[]).map(o=>[o._k,o]));const arr=[],kn=new Map();
       qs.forEach(d=>{const data=d.data();data._k=d.id;let o=old.get(d.id);if(o){Object.keys(o).forEach(k=>{if(!(k in data))delete o[k];});Object.assign(o,data);}else o=data;arr.push(o);kn.set(d.id,strip(o));});
       S[col]=arr;known[col]=kn;loaded(col);},fbErr));});
@@ -1182,7 +1197,7 @@ R.usuarios=()=>{
   <div class="formula"><b>Perfis:</b> Operador lança e avança as operações · Supervisor também importa planilhas e edita cadastros · Administrador também aprova usuários e gerencia os dados do sistema. Para bloquear alguém, mude a situação para <b>Inativo</b>.</div></section>
   <section class="panel"><header><h2>Dados do sistema</h2><button class="btn" data-act="backupXL">⬇ Baixar backup completo (Excel)</button></header><div class="pbody row">
   ${vazio?`<button class="btn" data-act="loadSample">Carregar dados de exemplo</button><span class="muted small">Útil para treinar a equipe antes de começar a operação real.</span>`:
-   `<button class="btn danger" data-act="wipeAll">${armedDel?'Clique de novo para APAGAR TUDO':'Apagar todos os dados operacionais'}</button><span class="muted small">Remove bookings, contêineres, transportes, ovações/desovas, lotes e histórico. Usuários e cadastros continuam. Não tem como desfazer.</span>`}
+   `<button class="btn danger" data-act="wipeAll">${armedDel?'Clique de novo para APAGAR TUDO':'Apagar todos os dados operacionais'}</button><span class="muted small">Remove bookings, contêineres, transportes, ovações/desovas, lotes e histórico. Usuários, cadastros, frota, manutenção, almoxarifado e compras continuam. Não tem como desfazer.</span>`}
   </div></section>`;
 };
 function novoUser(){form('Criar usuário',[{k:'nome',label:'Nome completo',req:true},{k:'email',label:'E-mail',req:true},{k:'senha',label:'Senha provisória (mínimo 6)',req:true,help:'Passe a senha para a pessoa; ela pode trocar em “Esqueci a senha”.'},{k:'perfil',label:'Perfil',type:'select',opts:Object.entries(PERFIS).map(([v,l])=>({v,l})),v:'operador'}],o=>{
@@ -1192,8 +1207,8 @@ function novoUser(){form('Criar usuário',[{k:'nome',label:'Nome completo',req:t
   sec.auth().createUserWithEmailAndPassword(o.email.trim(),o.senha).then(c=>db.collection('users').doc(c.user.uid).set({nome:o.nome,email:o.email.trim(),perfil:o.perfil,status:'ativo',criado:iso(now()),criadoPor:USER.email}).then(()=>sec.auth().signOut()))
     .then(()=>toast('Usuário '+o.email+' criado e ativo')).catch(e=>toast(aerr(e)));
 },'Criar usuário');}
-function loadSample(){const smp=sample();COLS.forEach(c=>S[c]=smp[c]);S.cad=smp.cad;S.seq=smp.seq;save();toast('Dados de exemplo carregados');}
-function wipeAll(){if(!armedDel){armedDel=true;render();setTimeout(()=>{armedDel=false;if(cur==='usuarios')render();},5000);return;}armedDel=false;COLS.forEach(c=>S[c]=[]);S.seq=EMPTY().seq;save();toast('Dados operacionais apagados');render();}
+function loadSample(){const smp=sample();OPS_COLS.forEach(c=>S[c]=smp[c]);S.cad=smp.cad;S.seq=smp.seq;save();toast('Dados de exemplo carregados');}
+function wipeAll(){if(!armedDel){armedDel=true;render();setTimeout(()=>{armedDel=false;if(cur==='usuarios')render();},5000);return;}armedDel=false;OPS_COLS.forEach(c=>S[c]=[]);S.seq=EMPTY().seq;save();toast('Dados operacionais apagados');render();}
 
 /* ============ EXCEL E IMPRESSÃO ============ */
 const ptNum=s=>{let x=String(s).replace(/R\$\s?/,'').replace(/\s?(kg|h|min|m³|TEU|dias?)$/,'').trim();if(/^-?\d{1,3}(\.\d{3})*(,\d+)?%$|^-?\d+(,\d+)?%$/.test(x))return {v:Number(x.slice(0,-1).replace(/\./g,'').replace(',','.'))/100,z:'0.0%'};
@@ -1212,7 +1227,7 @@ function decorateExports(root){(root||document).querySelectorAll('.panel').forEa
 const flat=o=>{const r={};Object.entries(o).forEach(([k,v])=>{if(k==='_k')return;r[k]=v&&typeof v==='object'?JSON.stringify(v):v;});return r;};
 function xlOTs(){const L=S.ots.slice().sort((a,b)=>new Date(b.agenda)-new Date(a.agenda)).map(o=>{const b=bkById(o.bookingId);return {OT:o.id,Tipo:o.tipo,Status:o.status,'Contêiner':o.container||'',Booking:b?b.booking:'',Origem:o.origem,Destino:o.destino,Agendamento:fmtDT(o.agenda),'Início viagem':fmtDT(o.inicio),'Fim viagem':fmtDT(o.fim),Motorista:o.motorista||'',Cavalo:o.cavalo||'',Carreta:o.carreta||'','Ocorrência':o.ocorrencia||''};});
   downloadSheets([['Ordens de transporte',XLSX.utils.json_to_sheet(L)]],`ziran_ordens-de-transporte_${hoje()}.xlsx`);}
-function backupXL(){const map={bookings:'Bookings',containers:'Contêineres',ots:'Transportes',ops:'Ovação e desova',lotes:'Armazenagem',log:'Histórico'};
+function backupXL(){const map={bookings:'Bookings',containers:'Contêineres',ots:'Transportes',ops:'Ovação e desova',lotes:'Armazenagem',equip:'Equipamentos',abast:'Combustível',tanques:'Tanques',os:'Ordens de serviço',planos:'Plano preventivo',pneus:'Pneus',itens:'Almoxarifado',movest:'Movimentos de estoque',compras:'Compras',log:'Histórico'};
   const sh=Object.entries(map).map(([k,n])=>[n,XLSX.utils.json_to_sheet((S[k]||[]).map(flat))]);sh.push(['Usuários',XLSX.utils.json_to_sheet(usersList.map(flat))]);
   downloadSheets(sh,`ziran_backup_${hoje()}.xlsx`);}
 /* impressão */
@@ -1240,6 +1255,451 @@ function printBooking(id){const b=bkById(id);if(!b)return;const s=bookingState(b
   <table class="dtab"><thead><tr><th>Contêiner</th><th>Tipo</th><th>Status</th><th>Tara</th><th>Carga</th><th>VGM</th><th>Lacre</th><th>Posição</th></tr></thead><tbody>${s.cs.map(c=>`<tr><td class="mono">${H(c.num)}</td><td>${H(c.tipo)}</td><td>${H(c.status)}</td><td>${nf(c.tara)}</td><td>${nf(c.pesoCarga)}</td><td>${nf(c.vgm)}</td><td>${H(c.lacre||'')}</td><td>${H(c.posicao||'')}</td></tr>`).join('')}</tbody></table>
   <p class="dnote">${s.entregue} de ${s.total} contêineres entregues no terminal.</p>`);}
 function concluirOT(id){const o=S.ots.find(x=>x.id===id);form('Concluir '+o.id,[{k:'ocorrencia',label:'Houve ocorrência na viagem?',type:'select',opts:['Nenhuma','Avaria','Atraso no terminal','Documentação','Carga incompleta','Acidente / sinistro','Outra']},{k:'obs',label:'Observação',type:'textarea',full:true}],v=>{o.ocorrencia=v.ocorrencia;if(v.obs)o.obs=v.obs;setTimeout(()=>moveOT(id,'Concluída'),0);},'Concluir entrega');}
+
+/* ================================================================
+   FROTA E SUPRIMENTOS: equipamentos, abastecimento, manutenção,
+   pneus, almoxarifado e compras
+   ================================================================ */
+const COMB={'Diesel S500':{un:'L',tq:'S500'},'Diesel S10':{un:'L',tq:'S10'},'GLP P20':{un:'cil.',tq:'P20'},'Gasolina':{un:'L',tq:null},'Etanol':{un:'L',tq:null},'Arla 32':{un:'L',tq:null},'Elétrico':{un:'kWh',tq:null}};
+const EQ_TIPOS=['Top loader','Reach stacker','Empilhadeira 7 t','Empilhadeira 2,5 t','Máquina XCMG','Cavalo mecânico','Carreta','Caminhão','Veículo leve','Gerador','Outro'];
+const EQ_ST=['Operando','Em manutenção','Parado','Inativo'];
+const OS_TIPOS=['Corretiva','Preventiva','Pneus','Inspeção','Elétrica','Hidráulica','Funilaria / solda','Outro'];
+const PRIOR=['Baixa','Média','Alta','Urgente'];
+const IT_CATS=['Peças','Filtros','Lubrificantes','Pneus e câmaras','Elétrica','Ferragens','EPI','Ferramentas','Limpeza','Escritório','Outros'];
+const PN_MOTIVOS=['Desgaste','Furo / corte','Estouro','Rodízio','Enviar para recapagem','Outro'];
+const PLANO_PADRAO={
+  'Top loader':[['Troca de óleo do motor e filtro',250,90],['Filtros de combustível e ar',500,180],['Revisão geral e lubrificação',1000,180],['Óleo hidráulico e filtros',2000,365]],
+  'Reach stacker':[['Troca de óleo do motor e filtro',250,90],['Filtros de combustível e ar',500,180],['Revisão geral e lubrificação',1000,180],['Óleo hidráulico e filtros',2000,365]],
+  'Empilhadeira 7 t':[['Troca de óleo do motor e filtro',250,90],['Filtros de combustível e ar',500,180],['Revisão geral e lubrificação',1000,365]],
+  'Empilhadeira 2,5 t':[['Troca de óleo do motor e filtro',250,90],['Revisão do sistema GLP e lubrificação',500,180],['Revisão geral',1000,365]],
+  'Máquina XCMG':[['Troca de óleo do motor e filtro',250,90],['Filtros de combustível e ar',500,180],['Óleo hidráulico e filtros',2000,365]],
+  _km:[['Troca de óleo do motor e filtro',10000,180],['Revisão de freios',20000,365],['Revisão geral',40000,365]],
+  _h:[['Troca de óleo do motor e filtro',250,90],['Revisão geral',1000,365]]
+};
+const FX_COLS=['equip','abast','tanques','os','planos','pneus','itens','movest','compras'];
+const tt=v=>{if(!v)return null;const t=new Date(v).getTime();return isNaN(t)?null:t;};
+const r2=v=>Math.round((Number(v)||0)*100)/100;
+const brl=v=>v==null||isNaN(v)?'—':'R$ '+nf(v,2);
+const eqById=id=>S.equip.find(e=>e.id===id);
+const tqById=id=>S.tanques.find(t=>t.id===id);
+const itById=id=>S.itens.find(i=>i.id===id);
+const scById=id=>S.compras.find(c=>c.id===id);
+const osById=id=>S.os.find(o=>o.id===id);
+const pnById=id=>S.pneus.find(p=>p.id===id);
+const med=e=>e&&e.medidor==='km'?'km':'h';
+const eqLabel=e=>e?`${e.codigo} · ${e.tipo}${e.modelo?' '+e.modelo:''}`:'—';
+const eqOpts=(f)=>S.equip.filter(e=>e.status!=='Inativo'&&(!f||f(e))).sort((a,b)=>String(a.codigo).localeCompare(b.codigo)).map(e=>({v:e.id,l:eqLabel(e)}));
+const canApprove=()=>ME&&['admin','supervisor'].includes(ME.perfil);
+const mes0=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime();};
+const fxCfg=()=>Object.assign({alcada:5000,sulcoMin:4},(S.cad&&S.cad.config)||{});
+const fornecList=()=>((S.cad&&S.cad.fornecedores)||[]).map(f=>f.nome);
+const fxSort=(a,k,desc)=>a.slice().sort((x,y)=>{const A=x[k],B=y[k];return (A>B?1:A<B?-1:0)*(desc?-1:1);});
+const hrs=ms=>{if(ms==null||isNaN(ms))return '—';ms=Math.max(0,ms);return ms/HR<48?nf(ms/HR,1)+' h':nf(ms/DAY,1)+' dias';};
+
+/* ---------- cálculos ---------- */
+function consumo(e){
+  const L=S.abast.filter(a=>a.tipo==='Abastecimento'&&a.equipId===e.id&&a.leitura!=null&&a.qtd>0).sort((a,b)=>a.leitura-b.leitura||tt(a.data)-tt(b.data));
+  if(L.length<2)return {n:L.length,media:null,ultimo:null,alerta:false};
+  const km=med(e)==='km';const rate=(q,d)=>km?d/q:q/d;
+  let qs=0;const pts=[];for(let i=1;i<L.length;i++){const d=L[i].leitura-L[i-1].leitura;if(d>0){pts.push(rate(L[i].qtd,d));qs+=L[i].qtd;}}
+  const dt=L[L.length-1].leitura-L[0].leitura;if(!pts.length||dt<=0)return {n:L.length,media:null,ultimo:null,alerta:false};
+  const media=rate(qs,dt),ultimo=pts[pts.length-1];
+  const alerta=km?ultimo<media*0.8:ultimo>media*1.25;
+  return {n:L.length,media,ultimo,alerta,un:km?'km/'+(COMB[e.comb]||{un:'L'}).un:(COMB[e.comb]||{un:'L'}).un+'/h'};
+}
+function planoStatus(p){const e=eqById(p.equipId);if(!e)return {cls:'',txt:'—',ord:9};
+  const prox=p.intervalo?(Number(p.ultimoLeitura)||0)+Number(p.intervalo):null,rest=prox!=null&&e.leitura!=null?prox-e.leitura:null;
+  const proxD=p.intervaloDias&&p.ultimoData?tt(p.ultimoData)+p.intervaloDias*DAY:null,restD=proxD?(proxD-now())/DAY:null;
+  const fr=[rest!=null&&p.intervalo?rest/p.intervalo:null,restD!=null&&p.intervaloDias?restD/p.intervaloDias:null].filter(x=>x!=null);
+  const f=fr.length?Math.min(...fr):null;
+  const cls=f==null?'':f<0?'crit':f<0.1?'warn':'ok';
+  const parts=[];if(rest!=null)parts.push(rest<0?`vencida há ${nf(-rest)} ${med(e)}`:`faltam ${nf(rest)} ${med(e)}`);if(restD!=null)parts.push(restD<0?`vencida há ${nf(-restD)} dias`:`${nf(restD)} dias`);
+  return {cls,txt:parts.join(' · ')||'sem referência',ord:f==null?9:f,prox,proxD};}
+const osAberta=o=>!['Concluída','Cancelada'].includes(o.status);
+function recalcEqStatus(e){if(!e||e.status==='Inativo')return;const parada=S.os.some(o=>o.equipId===e.id&&osAberta(o)&&o.parada);
+  if(parada)e.status='Em manutenção';else if(e.status==='Em manutenção')e.status='Operando';}
+function osCusto(o){return (o.pecas||[]).reduce((s,p)=>s+(Number(p.qtd)||0)*(Number(p.custo)||0),0)+(Number(o.maoObra)||0)+(Number(o.servExt)||0);}
+function tqMove(t,delta,custoUnit){if(!t)return;const s0=Number(t.saldo)||0;
+  if(delta>0&&custoUnit!=null&&!(Number(t.custoMedio)>0))t.custoMedio=r2(custoUnit);else if(delta>0&&custoUnit!=null&&s0+delta>0)t.custoMedio=r2(((s0>0?s0:0)*(Number(t.custoMedio)||0)+delta*custoUnit)/((s0>0?s0:0)+delta));
+  t.saldo=r2(s0+delta);}
+function itMove(it,tipo,qtd,custoUnit,ref,destino){const s0=Number(it.saldo)||0;
+  if(tipo==='Entrada'&&custoUnit!=null&&!(Number(it.custoMedio)>0))it.custoMedio=r2(custoUnit);else if(tipo==='Entrada'&&custoUnit!=null&&s0+qtd>0)it.custoMedio=r2(((s0>0?s0:0)*(Number(it.custoMedio)||0)+qtd*custoUnit)/((s0>0?s0:0)+qtd));
+  const d=tipo==='Saída'?-qtd:qtd;it.saldo=r2(s0+d);
+  S.movest.push({id:nextId('me','ME'),data:iso(now()),itemId:it.id,tipo,qtd:r2(qtd),custoUnit:tipo==='Entrada'&&custoUnit!=null?r2(custoUnit):r2(it.custoMedio||0),ref:ref||'',destino:destino||'',resp:ME&&ME.nome||''});}
+function autonomia(t){const L=S.abast.filter(a=>a.tipo==='Abastecimento'&&a.origem!=='Posto externo'&&(COMB[a.comb]||{}).tq===t.id&&tt(a.data)>=now()-30*DAY);
+  const q=L.reduce((s,a)=>s+(Number(a.qtd)||0),0);if(!q)return null;return (Number(t.saldo)||0)/(q/30);}
+function fxCounts(){const c={};
+  c.manutencao=S.planos.filter(p=>p.ativo!==false&&planoStatus(p).cls==='crit').length+S.os.filter(o=>osAberta(o)&&o.prioridade==='Urgente').length;
+  c.almoxarifado=S.itens.filter(i=>i.ativo!==false&&Number(i.min)>0&&Number(i.saldo)<=Number(i.min)).length;
+  c.compras=canApprove()?S.compras.filter(x=>x.status==='Em cotação'&&x.vencedora!=null).length:0;
+  c.abastecimento=S.tanques.filter(t=>t.cap&&Number(t.saldo)/t.cap<(t.min||0.2)).length;
+  c.pneus=S.pneus.filter(p=>p.status==='Montado'&&p.sulco!=null&&p.sulco!==''&&Number(p.sulco)<=fxCfg().sulcoMin).length;
+  return c;}
+
+/* ================= EQUIPAMENTOS ================= */
+let fxEqQ='';
+R.frota=()=>{
+  const L=S.equip.filter(e=>!fxEqQ||norm([e.codigo,e.tipo,e.marca,e.modelo,e.placa].join(' ')).includes(norm(fxEqQ))).sort((a,b)=>String(a.codigo).localeCompare(b.codigo));
+  const at=S.equip.filter(e=>e.status!=='Inativo');const op=at.filter(e=>e.status==='Operando').length;
+  return `<section class="kpis">${kpiTile('Equipamentos ativos',at.length,'cadastrados na frota')}${kpiTile('Disponibilidade agora',at.length?fP(op/at.length):'—',`${op} operando`,at.length&&op/at.length<.85?'warn':'')}
+  ${kpiTile('Em manutenção',at.filter(e=>e.status==='Em manutenção').length,'com OS aberta e máquina parada')}${kpiTile('Parados',at.filter(e=>e.status==='Parado').length,'sem OS')}</section>
+  <section class="panel"><header><h2>Equipamentos e veículos</h2><input type="search" id="fxEqQ" placeholder="Código, tipo, modelo, placa…" value="${H(fxEqQ)}" style="max-width:240px" aria-label="Filtrar equipamentos"><button class="btn pri" data-fx="eqNovo">+ Cadastrar equipamento</button></header>
+  <div class="tw"><table><thead><tr><th>Código</th><th>Tipo</th><th>Marca / modelo</th><th>Placa / série</th><th>Combustível</th><th class="r">Horímetro / km</th><th>Situação</th><th>OS abertas</th><th>Próxima preventiva</th></tr></thead><tbody>
+  ${L.map(e=>{const os=S.os.filter(o=>o.equipId===e.id&&osAberta(o)).length;const pl=S.planos.filter(p=>p.equipId===e.id&&p.ativo!==false).map(p=>({p,s:planoStatus(p)})).sort((a,b)=>a.s.ord-b.s.ord)[0];
+    return `<tr class="click" data-fx="eqVer" data-id="${e.id}"><td class="mono"><b>${H(e.codigo)}</b></td><td>${H(e.tipo)}</td><td>${H([e.marca,e.modelo].filter(Boolean).join(' '))}</td><td class="mono small">${H(e.placa||'—')}</td><td>${H(e.comb)}</td><td class="r num">${e.leitura!=null?nf(e.leitura)+' '+med(e):'—'}</td>
+    <td>${chipS(e.status==='Operando'?'ok':e.status==='Em manutenção'?'warn':e.status==='Parado'?'crit':'',H(e.status))}</td><td class="num">${os||'—'}</td><td>${pl?chipS(pl.s.cls,H(pl.p.servico+' · '+pl.s.txt)):'<span class="muted small">sem plano</span>'}</td></tr>`;}).join('')||`<tr><td colspan="9" class="empty">Nenhum equipamento cadastrado. Comece por “+ Cadastrar equipamento”.</td></tr>`}
+  </tbody></table></div></section>`;
+};
+function eqFields(e={}){return [
+  {k:'codigo',label:'Código interno',req:true,v:e.codigo,ph:'Ex.: TL-01, EMP-07'},{k:'tipo',label:'Tipo',type:'select',opts:EQ_TIPOS,v:e.tipo||'Top loader'},
+  {k:'marca',label:'Marca',v:e.marca},{k:'modelo',label:'Modelo',v:e.modelo},{k:'placa',label:'Placa ou nº de série',v:e.placa},{k:'ano',label:'Ano',type:'number',v:e.ano},
+  {k:'comb',label:'Combustível',type:'select',opts:Object.keys(COMB),v:e.comb||'Diesel S500'},{k:'medidor',label:'Controle por',type:'select',opts:[{v:'h',l:'Horímetro (horas)'},{v:'km',l:'Hodômetro (km)'}],v:e.medidor||'h'},
+  {k:'leitura',label:'Horímetro / km atual',type:'number',req:true,v:e.leitura},{k:'pneusPos',label:'Quantidade de pneus',type:'number',v:e.pneusPos??6,help:'Top loader e reach stacker: 6 · empilhadeira: 4 ou 6'},
+  {k:'medidaPneu',label:'Medida do pneu',v:e.medidaPneu,ph:'Ex.: 18.00-25'},{k:'status',label:'Situação',type:'select',opts:EQ_ST,v:e.status||'Operando'},{k:'obs',label:'Observação',type:'textarea',full:true,v:e.obs}];}
+function eqNovo(){form('Cadastrar equipamento',eqFields(),o=>{o.codigo=o.codigo.toUpperCase();if(S.equip.some(e=>norm(e.codigo)===norm(o.codigo)))return {k:'codigo',err:'Já existe um equipamento com esse código'};
+  const e=Object.assign({id:nextId('eq','EQ'),criado:iso(now())},o);S.equip.push(e);log(e.codigo,'Equipamento cadastrado');toast('Equipamento '+e.codigo+' cadastrado');
+  if(PLANO_PADRAO[e.tipo]||e.medidor)setTimeout(()=>toast('Dica: abra o equipamento e clique em “Aplicar plano preventivo padrão”'),3400);},'Cadastrar');}
+function eqEdit(id){const e=eqById(id);form('Editar '+e.codigo,eqFields(e),o=>{o.codigo=o.codigo.toUpperCase();if(S.equip.some(x=>x!==e&&norm(x.codigo)===norm(o.codigo)))return {k:'codigo',err:'Código já usado'};Object.assign(e,o);log(e.codigo,'Cadastro atualizado');toast('Equipamento atualizado');});}
+function aplicarPlano(id){const e=eqById(id);const L=PLANO_PADRAO[e.tipo]||(med(e)==='km'?PLANO_PADRAO._km:PLANO_PADRAO._h);let n=0;
+  L.forEach(([servico,intervalo,dias])=>{if(S.planos.some(p=>p.equipId===e.id&&norm(p.servico)===norm(servico)))return;S.planos.push({id:nextId('pl','PL'),equipId:e.id,servico,intervalo,intervaloDias:dias,ultimoLeitura:e.leitura||0,ultimoData:iso(now()),ativo:true});n++;});
+  toast(n?`${n} serviço(s) preventivo(s) criados. Ajuste a data e a leitura da última vez que foram feitos.`:'O plano padrão já estava aplicado');refresh();}
+function eqDrawer(id){openDrawer(()=>{const e=eqById(id);if(!e)return '';
+  const pls=S.planos.filter(p=>p.equipId===e.id).map(p=>({p,s:planoStatus(p)})).sort((a,b)=>a.s.ord-b.s.ord);
+  const oss=fxSort(S.os.filter(o=>o.equipId===e.id),'abertura',true).slice(0,15);
+  const abs=fxSort(S.abast.filter(a=>a.equipId===e.id&&a.tipo==='Abastecimento'),'data',true).slice(0,15);
+  const c=consumo(e);const pns=S.pneus.filter(p=>p.status==='Montado'&&p.equipId===e.id);
+  return `<header><div style="flex:1"><div class="muted small">${H(e.tipo)} · ${H(e.comb)}</div><h2 class="mono">${H(e.codigo)}</h2><div>${chipS(e.status==='Operando'?'ok':e.status==='Em manutenção'?'warn':'crit',H(e.status))} <span class="muted">${H([e.marca,e.modelo,e.placa].filter(Boolean).join(' · '))}</span></div></div>
+   <button class="btn" data-fx="eqEdit" data-id="${e.id}">Editar</button><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><div class="row"><button class="btn pri" data-fx="abNovo" data-id="${e.id}">⛽ Lançar abastecimento</button><button class="btn" data-fx="osNova" data-id="${e.id}">🔧 Abrir OS</button><button class="btn" data-fx="pnTela" data-id="${e.id}">Pneus</button><button class="btn" data-fx="plPadrao" data-id="${e.id}">Aplicar plano preventivo padrão</button><button class="btn" data-fx="plNovo" data-id="${e.id}">+ Serviço preventivo</button></div>
+  <section class="panel"><div class="pbody facts"><div><small>Horímetro / km</small><b class="num">${e.leitura!=null?nf(e.leitura)+' '+med(e):'—'}</b></div><div><small>Consumo médio</small><b>${c.media!=null?nf(c.media,2)+' '+c.un:'—'}</b></div><div><small>Último consumo</small><b class="${c.alerta?'bad':''}">${c.ultimo!=null?nf(c.ultimo,2)+' '+c.un:'—'}</b></div><div><small>Pneus montados</small><b>${pns.length} de ${e.pneusPos||'—'}</b></div><div><small>Medida do pneu</small><b>${H(e.medidaPneu||'—')}</b></div><div><small>Ano</small><b>${H(e.ano||'—')}</b></div></div></section>
+  <section class="panel"><header><h2>Plano preventivo</h2></header><div class="tw"><table><thead><tr><th>Serviço</th><th class="r">A cada</th><th>Última vez</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${pls.map(({p,s})=>`<tr><td><b>${H(p.servico)}</b>${p.ativo===false?' <span class="tag">desativado</span>':''}</td><td class="r small">${p.intervalo?nf(p.intervalo)+' '+med(e):''}${p.intervalo&&p.intervaloDias?' ou ':''}${p.intervaloDias?nf(p.intervaloDias)+' dias':''}</td><td class="small">${fmtD(p.ultimoData)} · ${nf(p.ultimoLeitura)} ${med(e)}</td><td>${chipS(s.cls,H(s.txt))}</td><td><button class="btn sm" data-fx="plOS" data-id="${p.id}">Gerar OS</button> <button class="btn sm" data-fx="plEdit" data-id="${p.id}">Editar</button></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Sem plano. Use “Aplicar plano preventivo padrão”.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Ordens de serviço</h2></header><div class="tw"><table><thead><tr><th>OS</th><th>Aberta</th><th>Tipo</th><th>Descrição</th><th>Situação</th><th class="r">Custo</th></tr></thead><tbody>
+  ${oss.map(o=>`<tr class="click" data-fx="osVer" data-id="${o.id}"><td class="mono">${H(o.id)}</td><td class="small">${fmtD(o.abertura)}</td><td>${H(o.tipo)}</td><td class="small">${H(o.descricao)}</td><td>${osChip(o)}</td><td class="r num">${brl(osCusto(o))}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhuma OS.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Últimos abastecimentos</h2></header><div class="tw"><table><thead><tr><th>Data</th><th class="r">Quantidade</th><th class="r">Leitura</th><th>Origem</th><th class="r">Valor</th><th>Responsável</th></tr></thead><tbody>
+  ${abs.map(a=>`<tr><td class="small">${fmtDT(a.data)}</td><td class="r num">${nf(a.qtd,1)} ${(COMB[a.comb]||{un:''}).un}</td><td class="r num">${nf(a.leitura)}</td><td class="small">${H(a.origem)}</td><td class="r num">${brl(a.valor)}</td><td class="small">${H(a.resp||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhum abastecimento.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Histórico</h2></header><div class="pbody timeline">${histFor([e.codigo])}</div></section></div>`;});}
+
+/* ================= ABASTECIMENTO ================= */
+let fxAbEq='',fxAbPer=30;
+R.abastecimento=()=>{
+  const m0=mes0();const mesL=S.abast.filter(a=>a.tipo==='Abastecimento'&&tt(a.data)>=m0);
+  const tq=S.tanques.slice().sort((a,b)=>String(a.id).localeCompare(b.id));
+  const eqs=S.equip.filter(e=>e.status!=='Inativo').map(e=>({e,c:consumo(e),q:mesL.filter(a=>a.equipId===e.id).reduce((s,a)=>s+(Number(a.qtd)||0),0),v:mesL.filter(a=>a.equipId===e.id).reduce((s,a)=>s+(Number(a.valor)||0),0),u:fxSort(S.abast.filter(a=>a.equipId===e.id&&a.tipo==='Abastecimento'),'data',true)[0]})).sort((a,b)=>(b.c.alerta?1:0)-(a.c.alerta?1:0)||b.q-a.q);
+  const per=fxAbPer?now()-fxAbPer*DAY:0;const lanc=fxSort(S.abast.filter(a=>tt(a.data)>=per&&(!fxAbEq||a.equipId===fxAbEq)),'data',true).slice(0,300);
+  const porComb={};mesL.forEach(a=>{porComb[a.comb]=(porComb[a.comb]||0)+(Number(a.qtd)||0);});
+  return `${tq.length?'':`<section class="panel"><header><h2>Configurar tanques</h2></header><div class="pbody row"><span>Ainda não há tanques cadastrados.</span><button class="btn pri" data-fx="tqPadrao">Criar tanques da Ziran (S500 7.500 L · S10 3.000 L · GLP P20)</button></div></section>`}
+  <section class="tqs">${tq.map(t=>{const p=t.cap?Number(t.saldo)/t.cap:null,low=p!=null&&p<(t.min||0.2),au=autonomia(t),p20=t.id==='P20';
+    return `<div class="tq ${low?'low':''}"><div class="row"><b>${H(t.nome)}</b><span class="spacer"></span>${low?chipS('crit','Nível baixo'):chipS('ok','OK')}</div>
+    <div class="tqv num">${nf(t.saldo,p20?0:0)} <small>${p20?'cilindros cheios':'litros'}</small></div><div class="bar ${low?'crit':p<.35?'warn':''}"><i style="width:${Math.max(0,Math.min(100,(p||0)*100))}%"></i></div>
+    <div class="small muted">${p!=null?fP(p)+' de '+nf(t.cap)+(p20?' cilindros':' L'):''}${p20?` · ${nf(t.vazios||0)} vazios`:''} · custo médio ${brl(t.custoMedio)}${p20?'/cil.':'/L'}</div>
+    <div class="small">${au!=null?`Autonomia estimada: <b>${nf(au,1)} dias</b>`:'<span class="muted">Autonomia: sem consumo nos últimos 30 dias</span>'}</div>
+    <div class="row"><button class="btn sm pri" data-fx="tqEntrada" data-id="${t.id}">+ Entrada (compra)</button><button class="btn sm" data-fx="tqMedicao" data-id="${t.id}">${p20?'Contagem':'Medição (régua)'}</button><button class="btn sm" data-fx="tqSC" data-id="${t.id}">Solicitar compra</button><button class="btn sm ghost" data-fx="tqEdit" data-id="${t.id}">⚙</button></div></div>`;}).join('')}</section>
+  <section class="kpis">${kpiTile('Abastecimentos no mês',mesL.length,Object.entries(porComb).map(([k,v])=>`${k}: ${nf(v,0)} ${(COMB[k]||{un:''}).un}`).join(' · ')||'—')}${kpiTile('Custo de combustível no mês',brl(mesL.reduce((s,a)=>s+(Number(a.valor)||0),0)),'tanque interno a custo médio + postos')}
+  ${kpiTile('Consumo fora do padrão',eqs.filter(x=>x.c.alerta).length,'último abastecimento acima de +25% da média',eqs.some(x=>x.c.alerta)?'crit':'')}${kpiTile('Equipamentos abastecidos no mês',new Set(mesL.map(a=>a.equipId)).size,'de '+eqs.length+' ativos')}</section>
+  <section class="panel"><header><h2>Consumo por equipamento</h2><span class="hint">Litros (ou cilindros) por hora de trabalho · veículos em km por litro</span><button class="btn pri" data-fx="abNovo">⛽ Lançar abastecimento</button></header>
+  <div class="tw"><table><thead><tr><th>Equipamento</th><th>Combustível</th><th class="r">Leitura atual</th><th>Último abastecimento</th><th class="r">Consumo médio</th><th class="r">Último consumo</th><th>Situação</th><th class="r">Qtd. no mês</th><th class="r">Custo no mês</th></tr></thead><tbody>
+  ${eqs.map(({e,c,q,v,u})=>`<tr class="click" data-fx="eqVer" data-id="${e.id}"><td><b class="mono">${H(e.codigo)}</b> <span class="muted small">${H(e.tipo)}</span></td><td class="small">${H(e.comb)}</td><td class="r num">${e.leitura!=null?nf(e.leitura)+' '+med(e):'—'}</td><td class="small">${u?fmtDT(u.data):'—'}</td>
+   <td class="r num">${c.media!=null?nf(c.media,2)+' '+c.un:'—'}</td><td class="r num">${c.ultimo!=null?nf(c.ultimo,2):'—'}</td><td>${c.media==null?chipS('','Poucos dados'):c.alerta?chipS('crit','Fora do padrão'):chipS('ok','Normal')}</td><td class="r num">${nf(q,1)}</td><td class="r num">${brl(v)}</td></tr>`).join('')||'<tr><td colspan="9" class="empty">Cadastre os equipamentos em “Equipamentos”.</td></tr>'}</tbody></table></div>
+  <div class="formula"><b>Como calcular:</b> litros do abastecimento ÷ horas trabalhadas desde o abastecimento anterior. Consumo acima de 25% da média do próprio equipamento pode indicar vazamento, desvio de combustível ou problema mecânico.</div></section>
+  <section class="panel"><header><h2>Lançamentos de combustível</h2><select id="fxAbEq" style="max-width:220px" aria-label="Equipamento"><option value="">Todos os equipamentos</option>${eqOpts().map(o=>`<option value="${o.v}" ${fxAbEq===o.v?'selected':''}>${H(o.l)}</option>`).join('')}</select>
+   <select id="fxAbPer" style="max-width:150px" aria-label="Período">${[[7,'Últimos 7 dias'],[30,'Últimos 30 dias'],[90,'Últimos 90 dias'],[0,'Tudo']].map(([v,l])=>`<option value="${v}" ${fxAbPer===v?'selected':''}>${l}</option>`).join('')}</select></header>
+  <div class="tw"><table><thead><tr><th>Data</th><th>Lançamento</th><th>Equipamento / tanque</th><th>Combustível</th><th class="r">Quantidade</th><th class="r">Leitura</th><th>Origem / NF</th><th class="r">Valor</th><th>Responsável</th></tr></thead><tbody>
+  ${lanc.map(a=>{const e=eqById(a.equipId),t=tqById(a.tanqueId);return `<tr><td class="small">${fmtDT(a.data)}</td><td>${chipS(a.tipo==='Abastecimento'?'info':a.tipo==='Entrada'?'ok':'warn',H(a.tipo))}</td><td class="small">${e?`<b class="mono">${H(e.codigo)}</b>`:H(t?t.nome:'—')}</td><td class="small">${H(a.comb)}</td><td class="r num">${nf(a.qtd,1)} ${(COMB[a.comb]||{un:''}).un}</td><td class="r num">${a.leitura!=null?nf(a.leitura):''}</td><td class="small">${H(a.origem||'')}${a.nf?' · NF '+H(a.nf):''}${a.fornecedor?' · '+H(a.fornecedor):''}</td><td class="r num">${brl(a.valor)}</td><td class="small">${H(a.resp||'')}</td></tr>`;}).join('')||'<tr><td colspan="9" class="empty">Nenhum lançamento no período.</td></tr>'}</tbody></table></div></section>`;
+};
+function tqPadrao(){if(S.tanques.length)return;S.tanques.push({id:'S500',nome:'Tanque Diesel S500',comb:'Diesel S500',cap:7500,saldo:0,custoMedio:0,min:0.2},{id:'S10',nome:'Tanque Diesel S10',comb:'Diesel S10',cap:3000,saldo:0,custoMedio:0,min:0.2},{id:'P20',nome:'GLP P20 (cilindros)',comb:'GLP P20',cap:20,saldo:0,vazios:0,custoMedio:0,min:0.2});
+  toast('Tanques criados. Agora faça a “Medição” de cada um para registrar o saldo atual.');refresh();}
+function tqEdit(id){const t=tqById(id);form('Configurar '+t.nome,[{k:'nome',label:'Nome',req:true,v:t.nome},{k:'cap',label:t.id==='P20'?'Capacidade (cilindros)':'Capacidade (litros)',type:'number',req:true,v:t.cap},{k:'min',label:'Alerta de nível baixo (%)',type:'number',v:Math.round((t.min||0.2)*100)}],o=>{t.nome=o.nome;t.cap=o.cap;t.min=(o.min||20)/100;toast('Tanque atualizado');});}
+function tqEntrada(id,pre){const t=tqById(id),p20=t.id==='P20';form('Entrada de combustível · '+t.nome,[
+  {k:'data',label:'Data do recebimento',type:'datetime',req:true,v:iso(now())},{k:'qtd',label:p20?'Cilindros cheios recebidos':'Litros recebidos',type:'number',req:true,v:pre&&pre.qtd},
+  {k:'valor',label:'Valor total da nota (R$)',type:'number',req:true,v:pre&&pre.valor},{k:'nf',label:'Nº da nota fiscal',req:true,v:pre&&pre.nf},{k:'fornecedor',label:'Fornecedor',list:fornecList(),v:pre&&pre.fornecedor},
+  ...(p20?[{k:'devolvidos',label:'Cilindros vazios devolvidos',type:'number',v:pre?pre.qtd:null}]:[])],o=>{
+  if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};if(!p20&&t.cap&&Number(t.saldo)+o.qtd>t.cap*1.02)return {k:'qtd',err:`Passa da capacidade do tanque (${nf(t.cap)} L). Saldo atual: ${nf(t.saldo)} L`};
+  const cu=o.valor/o.qtd;tqMove(t,o.qtd,cu);if(p20)t.vazios=Math.max(0,(Number(t.vazios)||0)-(o.devolvidos||0));
+  S.abast.push({id:nextId('ab','AB'),tipo:'Entrada',data:o.data,tanqueId:t.id,comb:t.comb,qtd:o.qtd,valor:r2(o.valor),custoUnit:r2(cu),nf:o.nf,fornecedor:o.fornecedor||'',origem:'Compra',resp:ME&&ME.nome||'',ref:pre&&pre.ref||''});
+  log(t.nome,`Entrada de ${nf(o.qtd)} ${p20?'cilindros':'L'} · NF ${o.nf}`);toast('Entrada registrada');if(pre&&pre.done)pre.done();},'Registrar entrada');}
+function tqMedicao(id){const t=tqById(id),p20=t.id==='P20';form((p20?'Contagem de cilindros · ':'Medição do tanque · ')+t.nome,[{k:'medido',label:p20?'Cilindros cheios contados':'Litros medidos na régua',type:'number',req:true,help:`Saldo no sistema: ${nf(t.saldo)} ${p20?'cilindros':'L'}`},...(p20?[{k:'vazios',label:'Cilindros vazios contados',type:'number',v:t.vazios||0}]:[]),{k:'obs',label:'Observação',full:true}],o=>{
+  const d=r2(o.medido-(Number(t.saldo)||0));t.saldo=r2(o.medido);if(p20&&o.vazios!=null)t.vazios=o.vazios;
+  S.abast.push({id:nextId('ab','AB'),tipo:'Ajuste',data:iso(now()),tanqueId:t.id,comb:t.comb,qtd:d,valor:null,origem:'Medição',resp:ME&&ME.nome||'',obs:o.obs||''});
+  log(t.nome,`Medição: ${nf(o.medido)} (${d>=0?'+':''}${nf(d,1)})`);toast(d?`Saldo ajustado (${d>0?'+':''}${nf(d,1)})`:'Saldo conferido');},'Registrar');}
+function abNovo(eqId){if(!S.equip.length){toast('Cadastre os equipamentos primeiro (menu Equipamentos)');return;}
+  const e0=eqById(eqId);form('Lançar abastecimento',[
+  {k:'equipId',label:'Equipamento',type:'select',opts:eqOpts(),v:eqId||''},{k:'data',label:'Data e hora',type:'datetime',req:true,v:iso(now())},
+  {k:'qtd',label:'Quantidade (litros, ou cilindros no GLP P20)',type:'number',req:true},{k:'leitura',label:'Horímetro / km no momento',type:'number',req:true,help:e0&&e0.leitura!=null?`Última leitura: ${nf(e0.leitura)} ${med(e0)}`:'Leia no painel da máquina'},
+  {k:'origem',label:'Onde abasteceu',type:'select',opts:['Tanque interno','Posto externo'],v:'Tanque interno'},{k:'valor',label:'Valor pago (só posto externo, R$)',type:'number'},{k:'nf',label:'Nº do cupom / NF (posto externo)'},
+  {k:'resp',label:'Quem abasteceu',req:true,v:ME&&ME.nome||''},{k:'obs',label:'Observação',full:true}],o=>{
+  const e=eqById(o.equipId);if(!e)return {k:'equipId',err:'Escolha o equipamento'};if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};
+  if(e.leitura!=null&&o.leitura<e.leitura)return {k:'leitura',err:`Menor que a última leitura (${nf(e.leitura)} ${med(e)}). Se o horímetro foi trocado, corrija no cadastro do equipamento.`};
+  if(e.leitura!=null&&med(e)==='h'&&o.leitura-e.leitura>500)return {k:'leitura',err:`Diferença de ${nf(o.leitura-e.leitura)} h desde o último lançamento. Confira o número.`};
+  let valor=o.valor,cu=null;
+  if(o.origem==='Tanque interno'){const t=tqById((COMB[e.comb]||{}).tq);if(!t)return {k:'origem',err:`Não há tanque interno de ${e.comb}. Escolha “Posto externo”.`};
+    if(o.qtd>Number(t.saldo)+0.001)return {k:'qtd',err:`Saldo do ${t.nome}: ${nf(t.saldo,1)}. Registre a entrada de combustível ou faça a medição.`};
+    cu=Number(t.custoMedio)||0;valor=r2(o.qtd*cu);tqMove(t,-o.qtd);if(t.id==='P20')t.vazios=(Number(t.vazios)||0)+o.qtd;}
+  else{if(!(o.valor>0))return {k:'valor',err:'Informe o valor pago no posto'};cu=o.valor/o.qtd;}
+  S.abast.push({id:nextId('ab','AB'),tipo:'Abastecimento',data:o.data,equipId:e.id,comb:e.comb,qtd:o.qtd,leitura:o.leitura,origem:o.origem,valor:r2(valor),custoUnit:r2(cu),nf:o.nf||'',resp:o.resp,obs:o.obs||''});
+  e.leitura=o.leitura;log(e.codigo,`Abastecimento ${nf(o.qtd,1)} ${(COMB[e.comb]||{un:''}).un} · ${nf(o.leitura)} ${med(e)}`);
+  const c=consumo(e);toast(c.alerta?`⚠ Consumo de ${e.codigo} acima do padrão (${nf(c.ultimo,2)} ${c.un}; média ${nf(c.media,2)})`:'Abastecimento registrado');},'Registrar');}
+
+/* ================= MANUTENÇÃO ================= */
+let fxOsTab='abertas';
+const osChip=o=>chipS(o.status==='Concluída'?'ok':o.status==='Cancelada'?'':o.status==='Aguardando peça'?'warn':o.status==='Em execução'?'info':'warn',H(o.status));
+const prChip=p=>chipS(p==='Urgente'?'crit':p==='Alta'?'warn':p==='Média'?'info':'',H(p||'—'));
+R.manutencao=()=>{
+  const at=S.equip.filter(e=>e.status!=='Inativo'),op=at.filter(e=>e.status==='Operando').length;
+  const ab=S.os.filter(osAberta),m0=mes0(),d90=now()-90*DAY;
+  const conc=S.os.filter(o=>o.status==='Concluída'&&tt(o.fim)>=d90);
+  const corr=conc.filter(o=>o.tipo!=='Preventiva'&&o.tipo!=='Inspeção'&&o.inicio&&o.fim);
+  const mttr=corr.length?corr.reduce((s,o)=>s+(tt(o.fim)-tt(o.abertura||o.inicio)),0)/corr.length:null;
+  const custoMes=S.os.filter(o=>o.status==='Concluída'&&tt(o.fim)>=m0).reduce((s,o)=>s+osCusto(o),0);
+  const pls=S.planos.filter(p=>p.ativo!==false&&eqById(p.equipId)).map(p=>({p,s:planoStatus(p),e:eqById(p.equipId)})).sort((a,b)=>a.s.ord-b.s.ord);
+  const venc=pls.filter(x=>x.s.cls==='crit').length;
+  const lista=fxOsTab==='abertas'?ab:fxSort(S.os.filter(o=>!osAberta(o)&&tt(o.fim||o.abertura)>=d90),'fim',true);
+  const prOrd={Urgente:0,Alta:1,'Média':2,Baixa:3};if(fxOsTab==='abertas')lista.sort((a,b)=>(prOrd[a.prioridade]??9)-(prOrd[b.prioridade]??9)||tt(a.abertura)-tt(b.abertura));
+  const porEq=at.map(e=>{const os=S.os.filter(o=>o.equipId===e.id&&o.status==='Concluída'&&tt(o.fim)>=d90);const c=os.filter(o=>o.tipo!=='Preventiva'&&o.tipo!=='Inspeção');
+    const parada=os.filter(o=>o.parada&&o.fim).reduce((s,o)=>s+(tt(o.fim)-tt(o.abertura||o.inicio)),0);
+    const pecas=os.reduce((s,o)=>s+(o.pecas||[]).reduce((x,p)=>x+(Number(p.qtd)||0)*(Number(p.custo)||0),0),0),mo=os.reduce((s,o)=>s+(Number(o.maoObra)||0)+(Number(o.servExt)||0),0);
+    return {e,n:os.length,c:c.length,parada,pecas,mo,tot:pecas+mo,disp:1-parada/(90*DAY)};}).filter(x=>x.n).sort((a,b)=>b.tot-a.tot);
+  return `<section class="kpis">${kpiTile('Disponibilidade da frota',at.length?fP(op/at.length):'—','equipamentos operando agora',at.length&&op/at.length<.85?'warn':'')}${kpiTile('OS abertas',ab.length,`${ab.filter(o=>o.prioridade==='Urgente').length} urgentes · ${ab.filter(o=>o.status==='Aguardando peça').length} aguardando peça`,ab.some(o=>o.prioridade==='Urgente')?'crit':'')}
+  ${kpiTile('Preventivas vencidas',venc,`${pls.filter(x=>x.s.cls==='warn').length} vencem em breve`,venc?'crit':'')}${kpiTile('Custo de manutenção no mês',brl(custoMes),'peças + mão de obra + serviços')}${kpiTile('Tempo médio de reparo',mttr!=null?hrs(mttr):'—','corretivas dos últimos 90 dias (MTTR)')}</section>
+  <section class="panel"><header><h2>Ordens de serviço</h2><button class="btn" data-fx="plNovo">+ Serviço preventivo</button><button class="btn pri" data-fx="osNova">+ Abrir OS</button></header>
+  <div class="pbody" style="padding-block:0"><div class="tabs"><button class="${fxOsTab==='abertas'?'on':''}" data-fx="osTab" data-id="abertas">Abertas (${ab.length})</button><button class="${fxOsTab==='conc'?'on':''}" data-fx="osTab" data-id="conc">Concluídas e canceladas (90 dias)</button></div></div>
+  <div class="tw"><table><thead><tr><th>OS</th><th>Equipamento</th><th>Tipo</th><th>Descrição</th><th>Prioridade</th><th>Situação</th><th>Máquina parada</th><th>${fxOsTab==='abertas'?'Aberta há':'Duração'}</th><th>Responsável</th><th class="r">Custo</th><th></th></tr></thead><tbody>
+  ${lista.map(o=>{const e=eqById(o.equipId);return `<tr class="click" data-fx="osVer" data-id="${o.id}"><td class="mono"><b>${H(o.id)}</b></td><td><b class="mono">${H(e?e.codigo:'—')}</b> <span class="muted small">${H(e?e.tipo:'')}</span></td><td>${H(o.tipo)}</td><td class="small">${H(o.descricao)}</td><td>${prChip(o.prioridade)}</td><td>${osChip(o)}</td><td>${o.parada?chipS('crit','Sim'):'<span class="muted small">Não</span>'}</td>
+   <td class="small">${fxOsTab==='abertas'?hrs(now()-tt(o.abertura)):hrs(o.fim?tt(o.fim)-tt(o.abertura):null)}</td><td class="small">${H(o.responsavel||'')}</td><td class="r num">${brl(osCusto(o))}</td><td><button class="btn sm" data-fx="osPrint" data-id="${o.id}" title="Imprimir OS">🖨</button></td></tr>`;}).join('')||`<tr><td colspan="11" class="empty">${fxOsTab==='abertas'?'Nenhuma OS aberta.':'Nada nos últimos 90 dias.'}</td></tr>`}</tbody></table></div></section>
+  <section class="panel"><header><h2>Plano preventivo</h2><span class="hint">Ordenado do mais vencido para o mais folgado · vence pelo que chegar primeiro: horas/km ou dias</span></header>
+  <div class="tw"><table><thead><tr><th>Equipamento</th><th>Serviço</th><th class="r">A cada</th><th>Última vez</th><th class="r">Próxima em</th><th>Situação</th><th></th></tr></thead><tbody>
+  ${pls.map(({p,s,e})=>`<tr><td><b class="mono">${H(e.codigo)}</b> <span class="muted small">${H(e.tipo)}</span></td><td>${H(p.servico)}</td><td class="r small">${p.intervalo?nf(p.intervalo)+' '+med(e):''}${p.intervalo&&p.intervaloDias?' / ':''}${p.intervaloDias?nf(p.intervaloDias)+' d':''}</td><td class="small">${fmtD(p.ultimoData)} · ${nf(p.ultimoLeitura)} ${med(e)}</td><td class="r small">${s.prox!=null?nf(s.prox)+' '+med(e):''}${s.proxD?'<br>'+fmtD(s.proxD):''}</td><td>${chipS(s.cls,H(s.txt))}</td>
+   <td>${S.os.some(o=>o.planoId===p.id&&osAberta(o))?'<span class="small muted">OS aberta</span>':`<button class="btn sm ${s.cls==='crit'?'pri':''}" data-fx="plOS" data-id="${p.id}">Gerar OS</button>`} <button class="btn sm" data-fx="plEdit" data-id="${p.id}">Editar</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhum serviço preventivo. Abra um equipamento e clique em “Aplicar plano preventivo padrão”.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Custo e disponibilidade por equipamento (90 dias)</h2></header><div class="tw"><table><thead><tr><th>Equipamento</th><th class="r">OS concluídas</th><th class="r">Corretivas</th><th class="r">Tempo parado</th><th class="r">Disponibilidade</th><th class="r">Peças</th><th class="r">Mão de obra e serviços</th><th class="r">Total</th></tr></thead><tbody>
+  ${porEq.map(x=>`<tr class="click" data-fx="eqVer" data-id="${x.e.id}"><td><b class="mono">${H(x.e.codigo)}</b> <span class="muted small">${H(x.e.tipo)}</span></td><td class="r num">${x.n}</td><td class="r num">${x.c}</td><td class="r">${hrs(x.parada)}</td><td class="r">${chipS(x.disp>=.95?'ok':x.disp>=.85?'warn':'crit',fP(x.disp))}</td><td class="r num">${brl(x.pecas)}</td><td class="r num">${brl(x.mo)}</td><td class="r num"><b>${brl(x.tot)}</b></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Sem OS concluídas nos últimos 90 dias.</td></tr>'}</tbody></table></div>
+  <div class="formula"><b>Como calcular:</b> disponibilidade = 1 − (horas com a máquina parada em OS ÷ horas do período). Tempo médio de reparo (MTTR) = média entre a abertura e a conclusão das OS corretivas.</div></section>`;
+};
+function osNova(eqId,pre){if(!S.equip.length){toast('Cadastre os equipamentos primeiro (menu Equipamentos)');return;}const e0=eqById(eqId);form('Abrir ordem de serviço',[
+  {k:'equipId',label:'Equipamento',type:'select',opts:eqOpts(),v:eqId||''},{k:'tipo',label:'Tipo de manutenção',type:'select',opts:OS_TIPOS,v:pre&&pre.tipo||'Corretiva'},
+  {k:'descricao',label:'O que precisa ser feito / defeito',req:true,full:true,type:'textarea',v:pre&&pre.descricao},{k:'prioridade',label:'Prioridade',type:'select',opts:PRIOR,v:pre&&pre.prioridade||'Média'},
+  {k:'parada',label:'A máquina está parada?',type:'select',opts:[{v:'nao',l:'Não, continua operando'},{v:'sim',l:'Sim, parada até consertar'}],v:pre&&pre.tipo==='Preventiva'?'nao':'sim'},
+  {k:'leitura',label:'Horímetro / km atual',type:'number',v:e0?e0.leitura:null},{k:'executor',label:'Quem vai executar',type:'select',opts:['Equipe interna','Oficina / terceiro']},{k:'responsavel',label:'Mecânico ou oficina',v:''}],o=>{
+  const e=eqById(o.equipId);if(!e)return {k:'equipId',err:'Escolha o equipamento'};
+  if(o.leitura!=null&&e.leitura!=null&&o.leitura<e.leitura)return {k:'leitura',err:`Menor que a última leitura (${nf(e.leitura)})`};
+  const os={id:nextId('os','OS'),equipId:e.id,tipo:o.tipo,descricao:o.descricao,prioridade:o.prioridade,parada:o.parada==='sim',leitura:o.leitura,executor:o.executor,responsavel:o.responsavel,status:'Aberta',abertura:iso(now()),abertoPor:ME&&ME.nome||'',pecas:[],planoId:pre&&pre.planoId||null};
+  if(o.leitura!=null)e.leitura=Math.max(e.leitura||0,o.leitura);S.os.push(os);recalcEqStatus(e);log(e.codigo,`${os.id} aberta · ${o.tipo}: ${o.descricao}`);toast(os.id+' aberta');setTimeout(()=>osDrawer(os.id),0);},'Abrir OS');}
+function osDrawer(id){openDrawer(()=>{const o=osById(id);if(!o)return '';const e=eqById(o.equipId);const ab=osAberta(o);
+  return `<header><div style="flex:1"><div class="muted small">${H(o.tipo)} · aberta ${fmtDT(o.abertura)} por ${H(o.abertoPor||'')}</div><h2 class="mono">${H(o.id)}</h2><div>${osChip(o)} ${prChip(o.prioridade)} ${o.parada?chipS('crit','Máquina parada'):''}</div></div>
+  <button class="btn" data-fx="osPrint" data-id="${o.id}">Imprimir</button><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><div class="row">${o.status==='Aberta'||o.status==='Aguardando peça'?`<button class="btn pri" data-fx="osIniciar" data-id="${o.id}">Iniciar serviço</button>`:''}${o.status==='Em execução'?`<button class="btn" data-fx="osAguardar" data-id="${o.id}">Aguardando peça</button>`:''}${ab?`<button class="btn pri" data-fx="osConcluir" data-id="${o.id}">Concluir OS</button><button class="btn" data-fx="osEditar" data-id="${o.id}">Editar</button><button class="btn danger" data-fx="osCancelar" data-id="${o.id}">Cancelar OS</button>`:''}</div>
+  <section class="panel"><div class="pbody facts"><div><small>Equipamento</small><b><a href="#" data-fx="eqVer" data-id="${e?e.id:''}">${H(eqLabel(e))}</a></b></div><div><small>Leitura na abertura</small><b>${o.leitura!=null?nf(o.leitura)+' '+med(e):'—'}</b></div><div><small>Executor</small><b>${H((o.executor||'')+(o.responsavel?' · '+o.responsavel:''))}</b></div><div><small>Início</small><b>${fmtDT(o.inicio)}</b></div><div><small>Conclusão</small><b>${fmtDT(o.fim)}</b></div><div><small>Custo total</small><b>${brl(osCusto(o))}</b></div></div>
+  <div class="pbody" style="padding-top:0"><b>Descrição:</b> ${H(o.descricao)}${o.solucao?`<br><b>Serviço realizado:</b> ${H(o.solucao)}`:''}</div></section>
+  <section class="panel"><header><h2>Peças e materiais</h2>${ab?`<button class="btn sm pri" data-fx="osPeca" data-id="${o.id}">+ Peça do almoxarifado</button><button class="btn sm" data-fx="osPecaExt" data-id="${o.id}">+ Comprada direto</button>`:''}</header>
+  <div class="tw"><table><thead><tr><th>Item</th><th class="r">Qtd.</th><th class="r">Custo unit.</th><th class="r">Total</th><th>Origem</th></tr></thead><tbody>
+  ${(o.pecas||[]).map(p=>`<tr><td>${H(p.desc)}</td><td class="r num">${nf(p.qtd,2)} ${H(p.un||'')}</td><td class="r num">${brl(p.custo)}</td><td class="r num">${brl(p.qtd*p.custo)}</td><td class="small">${p.itemId?'Almoxarifado':'Compra direta'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhuma peça lançada.</td></tr>'}
+  <tr><td colspan="3">Mão de obra</td><td class="r num">${brl(o.maoObra)}</td><td></td></tr><tr><td colspan="3">Serviço externo</td><td class="r num">${brl(o.servExt)}</td><td></td></tr></tbody></table></div></section>
+  <section class="panel"><header><h2>Histórico</h2></header><div class="pbody timeline">${histFor([o.id])}</div></section></div>`;});}
+function osEditar(id){const o=osById(id);form('Editar '+o.id,[{k:'descricao',label:'Descrição',type:'textarea',full:true,req:true,v:o.descricao},{k:'tipo',label:'Tipo',type:'select',opts:OS_TIPOS,v:o.tipo},{k:'prioridade',label:'Prioridade',type:'select',opts:PRIOR,v:o.prioridade},{k:'parada',label:'Máquina parada?',type:'select',opts:[{v:'nao',l:'Não'},{v:'sim',l:'Sim'}],v:o.parada?'sim':'nao'},{k:'executor',label:'Executor',type:'select',opts:['Equipe interna','Oficina / terceiro'],v:o.executor},{k:'responsavel',label:'Mecânico ou oficina',v:o.responsavel}],v=>{Object.assign(o,v,{parada:v.parada==='sim'});recalcEqStatus(eqById(o.equipId));log(o.id,'OS editada');toast('OS atualizada');});}
+function osSet(id,st){const o=osById(id);if(st==='Em execução'&&!o.inicio)o.inicio=iso(now());o.status=st;recalcEqStatus(eqById(o.equipId));log(o.id,'Situação: '+st);toast(o.id+': '+st);refresh();}
+function osCancelar(id){const o=osById(id);form('Cancelar '+o.id,[{k:'motivo',label:'Motivo do cancelamento',req:true,full:true}],v=>{o.status='Cancelada';o.fim=iso(now());o.solucao='Cancelada: '+v.motivo;recalcEqStatus(eqById(o.equipId));log(o.id,'Cancelada: '+v.motivo);toast(o.id+' cancelada');},'Cancelar OS');}
+function osConcluir(id){const o=osById(id),e=eqById(o.equipId);form('Concluir '+o.id,[{k:'solucao',label:'O que foi feito',type:'textarea',full:true,req:true},{k:'leitura',label:'Horímetro / km na conclusão',type:'number',v:e?e.leitura:null},{k:'maoObra',label:'Mão de obra (R$)',type:'number',v:o.maoObra},{k:'servExt',label:'Serviço externo / oficina (R$)',type:'number',v:o.servExt},{k:'fim',label:'Data e hora da conclusão',type:'datetime',v:iso(now())}],v=>{
+  if(v.leitura!=null&&e&&e.leitura!=null&&v.leitura<e.leitura)return {k:'leitura',err:`Menor que a última leitura (${nf(e.leitura)})`};
+  Object.assign(o,{solucao:v.solucao,maoObra:v.maoObra,servExt:v.servExt,status:'Concluída',fim:(v.fim&&tt(v.fim)>tt(o.abertura))?v.fim:iso(now())});if(!o.inicio)o.inicio=o.abertura;
+  if(e&&v.leitura!=null)e.leitura=Math.max(e.leitura||0,v.leitura);
+  const p=o.planoId&&S.planos.find(x=>x.id===o.planoId);if(p){p.ultimoLeitura=v.leitura!=null?v.leitura:(e&&e.leitura)||p.ultimoLeitura;p.ultimoData=o.fim;}
+  recalcEqStatus(e);log(o.id,'Concluída · '+v.solucao);if(e)log(e.codigo,`${o.id} concluída`);toast(o.id+' concluída'+(p?' · plano preventivo atualizado':''));},'Concluir OS');}
+function osPeca(id){const o=osById(id);const its=S.itens.filter(i=>i.ativo!==false&&Number(i.saldo)>0).sort((a,b)=>String(a.descricao).localeCompare(b.descricao));
+  if(!its.length){toast('Não há itens com saldo no almoxarifado');return;}
+  form('Retirar peça do almoxarifado · '+o.id,[{k:'itemId',label:'Item',type:'select',opts:its.map(i=>({v:i.id,l:`${i.codigo||''} ${i.descricao} · saldo ${nf(i.saldo,2)} ${i.un}`}))},{k:'qtd',label:'Quantidade',type:'number',req:true,v:1}],v=>{
+    const it=itById(v.itemId);if(!(v.qtd>0))return {k:'qtd',err:'Informe a quantidade'};if(v.qtd>Number(it.saldo))return {k:'qtd',err:`Saldo disponível: ${nf(it.saldo,2)} ${it.un}`};
+    const cu=Number(it.custoMedio)||0;itMove(it,'Saída',v.qtd,null,o.id,'OS '+o.id);o.pecas=(o.pecas||[]).concat([{itemId:it.id,desc:it.descricao,qtd:v.qtd,un:it.un,custo:cu}]);
+    log(o.id,`Peça: ${nf(v.qtd,2)} ${it.un} ${it.descricao}`);toast('Peça lançada e baixada do estoque');},'Lançar peça');}
+function osPecaExt(id){const o=osById(id);form('Peça ou material comprado direto · '+o.id,[{k:'desc',label:'Descrição',req:true,full:true},{k:'qtd',label:'Quantidade',type:'number',req:true,v:1},{k:'custo',label:'Valor unitário (R$)',type:'number',req:true}],v=>{o.pecas=(o.pecas||[]).concat([{itemId:null,desc:v.desc,qtd:v.qtd,un:'',custo:v.custo}]);log(o.id,'Compra direta: '+v.desc);toast('Lançado');},'Lançar');}
+function plFields(p={},eqId){return [{k:'equipId',label:'Equipamento',type:'select',opts:eqOpts(),v:p.equipId||eqId||''},{k:'servico',label:'Serviço',req:true,v:p.servico,full:true,ph:'Ex.: Troca de óleo do motor e filtro'},{k:'intervalo',label:'A cada quantas horas (ou km)',type:'number',v:p.intervalo},{k:'intervaloDias',label:'Ou a cada quantos dias',type:'number',v:p.intervaloDias},{k:'ultimoLeitura',label:'Horímetro / km da última vez',type:'number',v:p.ultimoLeitura},{k:'ultimoData',label:'Data da última vez',type:'datetime',v:p.ultimoData||iso(now())},{k:'ativo',label:'Situação',type:'select',opts:[{v:'sim',l:'Ativo'},{v:'nao',l:'Desativado'}],v:p.ativo===false?'nao':'sim'}];}
+function plNovo(eqId){if(!S.equip.length){toast('Cadastre os equipamentos primeiro');return;}form('Novo serviço preventivo',plFields({},eqId),v=>{if(!v.intervalo&&!v.intervaloDias)return {k:'intervalo',err:'Informe as horas/km ou os dias'};const e=eqById(v.equipId);S.planos.push(Object.assign({id:nextId('pl','PL')},v,{ultimoLeitura:v.ultimoLeitura??(e&&e.leitura)??0,ativo:v.ativo!=='nao'}));toast('Serviço preventivo criado');},'Criar');}
+function plEdit(id){const p=S.planos.find(x=>x.id===id);form('Editar serviço preventivo',plFields(p),v=>{if(!v.intervalo&&!v.intervaloDias)return {k:'intervalo',err:'Informe as horas/km ou os dias'};Object.assign(p,v,{ativo:v.ativo!=='nao'});toast('Plano atualizado');});}
+function plOS(id){const p=S.planos.find(x=>x.id===id);osNova(p.equipId,{tipo:'Preventiva',descricao:p.servico,prioridade:planoStatus(p).cls==='crit'?'Alta':'Média',planoId:p.id});}
+function osPrint(id){const o=osById(id),e=eqById(o.equipId);const rows=(o.pecas||[]).map(p=>`<tr><td>${H(p.desc)}</td><td>${nf(p.qtd,2)} ${H(p.un||'')}</td><td>${brl(p.custo)}</td><td>${brl(p.qtd*p.custo)}</td></tr>`).join('')+Array.from({length:Math.max(0,8-(o.pecas||[]).length)},()=>'<tr><td></td><td></td><td></td><td></td></tr>').join('');
+  printDoc(docHead('Ordem de Serviço de Manutenção',o.id,o.tipo+' · '+o.prioridade)+`<div class="dgrid">${dF('Equipamento',e?e.codigo:'')}${dF('Tipo / modelo',e?[e.tipo,e.marca,e.modelo].filter(Boolean).join(' '):'')}${dF('Placa / série',e?e.placa:'')}${dF('Abertura',fmtDT(o.abertura))}${dF('Aberta por',o.abertoPor)}${dF('Horímetro / km',o.leitura!=null?nf(o.leitura):'')}${dF('Executor',o.executor)}${dF('Mecânico / oficina',o.responsavel)}${dF('Máquina parada',o.parada?'Sim':'Não')}</div>
+  <div class="dbox"><small>Defeito / serviço solicitado</small><div>${H(o.descricao)}</div></div><h3>Peças e materiais</h3><table class="dtab"><thead><tr><th>Descrição</th><th style="width:90px">Qtd.</th><th style="width:100px">Unit.</th><th style="width:100px">Total</th></tr></thead><tbody>${rows}</tbody></table>
+  <h3>Preencher na execução</h3><div class="dgrid">${dF('Início','')}${dF('Fim','')}${dF('Horímetro na entrega','')}</div><div class="dbox"><small>Serviço realizado</small><div>${H(o.solucao||'')}</div></div>
+  <div class="dchk">${['Teste de funcionamento feito','Vazamentos conferidos','Área limpa e ferramentas recolhidas','Peças trocadas separadas para descarte'].map(x=>`<span>☐ ${x}</span>`).join('')}</div>`+sigs(['Mecânico','Supervisor de manutenção','Operador (recebeu a máquina)']));}
+
+/* ================= PNEUS ================= */
+let fxPnEq='';
+function posNomes(n){n=Number(n)||4;if(n===4)return ['Dianteiro esquerdo','Dianteiro direito','Traseiro esquerdo','Traseiro direito'];if(n===6)return ['Diant. esq. externo','Diant. esq. interno','Diant. dir. interno','Diant. dir. externo','Traseiro esquerdo','Traseiro direito'];
+  return Array.from({length:n},(_,i)=>'Posição '+(i+1));}
+R.pneus=()=>{
+  const mont=S.pneus.filter(p=>p.status==='Montado'),est=S.pneus.filter(p=>p.status==='Estoque'),rec=S.pneus.filter(p=>p.status==='Recapagem');
+  const sMin=fxCfg().sulcoMin;const baixo=mont.filter(p=>p.sulco!=null&&p.sulco!==''&&Number(p.sulco)<=sMin);
+  const vidas=[];S.pneus.forEach(p=>(p.hist||[]).forEach(h=>{if(h.evento==='Removido'&&h.horas>0)vidas.push({p,h:h.horas});}));
+  const grp={};vidas.forEach(v=>{const k=(v.p.marca||'—')+'|'+(v.p.medida||'—')+'|'+(v.p.tipo||'');(grp[k]=grp[k]||[]).push(v);});
+  const eq=eqById(fxPnEq)||null;
+  let grade='';if(eq){const ns=posNomes(eq.pneusPos);grade=`<div class="pngrid">${ns.map(nm=>{const p=mont.find(x=>x.equipId===eq.id&&x.pos===nm);const horas=p&&eq.leitura!=null&&p.leituraMont!=null?eq.leitura-p.leituraMont:null;
+    return `<div class="pnpos ${p?'':'vazio'} ${p&&p.sulco!=null&&p.sulco!==''&&Number(p.sulco)<=sMin?'low':''}"><small>${H(nm)}</small>${p?`<b class="mono">Fogo ${H(p.fogo)}</b><span class="small">${H([p.marca,p.medida,p.tipo].filter(Boolean).join(' · '))}</span><span class="small">${horas!=null?nf(horas)+' '+med(eq)+' rodadas':''}${p.sulco!=null&&p.sulco!==''?' · sulco '+nf(p.sulco,1)+' mm':''}</span>
+      <div class="row"><button class="btn sm pri" data-fx="pnTrocar" data-id="${eq.id}" data-pos="${H(nm)}">Trocar</button><button class="btn sm" data-fx="pnSulco" data-id="${p.id}">Medir sulco</button></div>`:`<span class="muted small">Sem pneu cadastrado</span><div class="row"><button class="btn sm" data-fx="pnTrocar" data-id="${eq.id}" data-pos="${H(nm)}">Montar pneu</button></div>`}</div>`;}).join('')}</div>`;}
+  return `<section class="kpis">${kpiTile('Pneus montados',mont.length,'em uso na frota')}${kpiTile('Em estoque',est.length,'prontos para montar')}${kpiTile('Em recapagem',rec.length,'na reformadora')}${kpiTile('Sulco baixo',baixo.length,`montados com ${sMin} mm ou menos`,baixo.length?'crit':'')}</section>
+  <section class="panel"><header><h2>Trocar ou montar pneu</h2><select id="fxPnEq" style="max-width:300px" aria-label="Equipamento"><option value="">Escolha o equipamento…</option>${eqOpts().map(o=>`<option value="${o.v}" ${fxPnEq===o.v?'selected':''}>${H(o.l)}</option>`).join('')}</select></header>
+  <div class="pbody">${eq?grade:'<span class="muted">Escolha um equipamento para ver a posição de cada pneu.</span>'}</div></section>
+  <section class="panel"><header><h2>Pneus</h2><button class="btn pri" data-fx="pnNovo">+ Cadastrar pneu</button></header><div class="tw"><table><thead><tr><th>Nº de fogo</th><th>Marca / modelo</th><th>Medida</th><th>Tipo</th><th class="r">Recapagens</th><th class="r">Sulco</th><th>Situação</th><th>Onde está</th><th class="r">Valor</th><th></th></tr></thead><tbody>
+  ${S.pneus.filter(p=>p.status!=='Sucata').sort((a,b)=>String(a.fogo).localeCompare(b.fogo,'pt',{numeric:true})).map(p=>{const e=eqById(p.equipId);return `<tr><td class="mono"><b>${H(p.fogo)}</b></td><td>${H([p.marca,p.modelo].filter(Boolean).join(' '))}</td><td>${H(p.medida||'')}</td><td>${H(p.tipo||'')}</td><td class="r num">${nf(p.recapes||0)}</td><td class="r num">${p.sulco!=null&&p.sulco!==''?nf(p.sulco,1)+' mm':'—'}</td>
+   <td>${chipS(p.status==='Montado'?'ok':p.status==='Estoque'?'info':'warn',H(p.status))}</td><td class="small">${p.status==='Montado'&&e?`<b class="mono">${H(e.codigo)}</b> · ${H(p.pos)}`:''}</td><td class="r num">${brl(p.valor)}</td>
+   <td>${p.status==='Estoque'?`<button class="btn sm" data-fx="pnRecap" data-id="${p.id}">Enviar p/ recapagem</button> <button class="btn sm danger" data-fx="pnSucata" data-id="${p.id}">Sucata</button>`:p.status==='Recapagem'?`<button class="btn sm pri" data-fx="pnVoltou" data-id="${p.id}">Voltou da recapagem</button>`:''} <button class="btn sm ghost" data-fx="pnHist" data-id="${p.id}">Histórico</button></td></tr>`;}).join('')||'<tr><td colspan="10" class="empty">Nenhum pneu cadastrado.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Vida útil e custo por hora</h2><span class="hint">Pneus já removidos</span></header><div class="tw"><table><thead><tr><th>Marca</th><th>Medida</th><th>Tipo</th><th class="r">Remoções</th><th class="r">Vida média</th><th class="r">Custo por hora</th></tr></thead><tbody>
+  ${Object.entries(grp).map(([k,L])=>{const [m,me,ti]=k.split('|');const vm=avg(L.map(x=>x.h));const vals=L.map(x=>Number(x.p.valor)>0?x.p.valor/x.h:null).filter(x=>x!=null);return `<tr><td><b>${H(m)}</b></td><td>${H(me)}</td><td>${H(ti)}</td><td class="r num">${L.length}</td><td class="r num">${nf(vm)} h</td><td class="r num">${vals.length?brl(avg(vals)):'—'}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">Ainda sem pneus removidos para calcular.</td></tr>'}</tbody></table></div>
+  <div class="formula"><b>Como calcular:</b> vida = horímetro na remoção − horímetro na montagem; custo por hora = valor do pneu ÷ horas rodadas.</div></section>`;
+};
+function pnNovo(){form('Cadastrar pneu',[{k:'fogo',label:'Nº de fogo (marcado no pneu)',req:true},{k:'marca',label:'Marca',req:true},{k:'modelo',label:'Modelo / desenho'},{k:'medida',label:'Medida',req:true,ph:'Ex.: 18.00-25',list:[...new Set(S.equip.map(e=>e.medidaPneu).filter(Boolean))]},{k:'tipo',label:'Tipo',type:'select',opts:['Novo','Recapado','Usado']},{k:'valor',label:'Valor pago (R$)',type:'number'},{k:'sulco',label:'Sulco (mm)',type:'number'},{k:'nf',label:'NF / fornecedor'}],o=>{
+  if(S.pneus.some(p=>norm(p.fogo)===norm(o.fogo)&&p.status!=='Sucata'))return {k:'fogo',err:'Já existe pneu com esse número de fogo'};
+  S.pneus.push(Object.assign({id:nextId('pn','PN'),status:'Estoque',recapes:o.tipo==='Recapado'?1:0,hist:[{data:iso(now()),evento:'Cadastrado',obs:o.nf||''}]},o));log('Pneu '+o.fogo,'Cadastrado em estoque');toast('Pneu '+o.fogo+' cadastrado');},'Cadastrar');}
+function pnTrocar(eqId,pos){const e=eqById(eqId);const atual=S.pneus.find(p=>p.status==='Montado'&&p.equipId===e.id&&p.pos===pos);
+  const est=S.pneus.filter(p=>p.status==='Estoque').sort((a,b)=>(a.medida===e.medidaPneu?0:1)-(b.medida===e.medidaPneu?0:1));
+  if(!est.length){toast('Não há pneu em estoque. Cadastre o pneu novo primeiro.');return;}
+  form((atual?'Trocar pneu · ':'Montar pneu · ')+e.codigo+' · '+pos,[{k:'novo',label:'Pneu que será montado',type:'select',opts:est.map(p=>({v:p.id,l:`Fogo ${p.fogo} · ${p.marca} ${p.medida||''} · ${p.tipo||''}${p.sulco!=null&&p.sulco!==''?' · '+p.sulco+' mm':''}`}))},
+   {k:'leitura',label:'Horímetro / km agora',type:'number',req:true,v:e.leitura},
+   ...(atual?[{k:'motivo',label:`Motivo da retirada do pneu ${atual.fogo}`,type:'select',opts:PN_MOTIVOS},{k:'destino',label:'Para onde vai o pneu retirado',type:'select',opts:['Estoque','Recapagem','Sucata']},{k:'sulco',label:'Sulco do pneu retirado (mm)',type:'number'}]:[]),
+   {k:'resp',label:'Quem fez a troca',v:ME&&ME.nome||''}],v=>{
+   if(e.leitura!=null&&v.leitura<e.leitura)return {k:'leitura',err:`Menor que a última leitura (${nf(e.leitura)})`};
+   const n=pnById(v.novo);let desc='';
+   if(atual){const horas=atual.leituraMont!=null?v.leitura-atual.leituraMont:null;atual.hist=(atual.hist||[]).concat([{data:iso(now()),evento:'Removido',equipId:e.id,pos,leitura:v.leitura,horas,motivo:v.motivo,sulco:v.sulco}]);
+     atual.status=v.destino;atual.equipId=null;atual.pos=null;if(v.sulco!=null)atual.sulco=v.sulco;desc=`Retirado pneu ${atual.fogo} (${v.motivo}, ${horas!=null?nf(horas)+' '+med(e):'horas ?'}) → ${v.destino}. `;}
+   n.status='Montado';n.equipId=e.id;n.pos=pos;n.leituraMont=v.leitura;n.dataMont=iso(now());n.hist=(n.hist||[]).concat([{data:iso(now()),evento:'Montado',equipId:e.id,pos,leitura:v.leitura}]);
+   desc+=`Montado pneu ${n.fogo} na posição ${pos}.`;e.leitura=Math.max(e.leitura||0,v.leitura);
+   S.os.push({id:nextId('os','OS'),equipId:e.id,tipo:'Pneus',descricao:desc,prioridade:'Média',parada:false,leitura:v.leitura,executor:'Equipe interna',responsavel:v.resp||'',status:'Concluída',abertura:iso(now()),inicio:iso(now()),fim:iso(now()),abertoPor:ME&&ME.nome||'',pecas:[],solucao:desc});
+   log(e.codigo,desc);toast(atual?'Troca registrada':'Pneu montado');},atual?'Registrar troca':'Montar');}
+function pnSet(id,st,ev){const p=pnById(id);p.status=st;if(st==='Recapagem')p.hist=(p.hist||[]).concat([{data:iso(now()),evento:'Enviado para recapagem'}]);if(st==='Sucata')p.hist=(p.hist||[]).concat([{data:iso(now()),evento:'Sucata'}]);log('Pneu '+p.fogo,ev||st);toast('Pneu '+p.fogo+': '+st);refresh();}
+function pnVoltou(id){const p=pnById(id);form('Pneu '+p.fogo+' voltou da recapagem',[{k:'valor',label:'Valor da recapagem (R$)',type:'number'},{k:'sulco',label:'Sulco novo (mm)',type:'number'}],v=>{p.status='Estoque';p.tipo='Recapado';p.recapes=(p.recapes||0)+1;if(v.valor)p.valor=v.valor;if(v.sulco!=null)p.sulco=v.sulco;p.hist=(p.hist||[]).concat([{data:iso(now()),evento:'Voltou da recapagem',valor:v.valor}]);log('Pneu '+p.fogo,'Voltou da recapagem');toast('Pneu de volta ao estoque');},'Registrar');}
+function pnSulco(id){const p=pnById(id);form('Medir sulco · pneu '+p.fogo,[{k:'sulco',label:'Sulco medido (mm)',type:'number',req:true,v:p.sulco}],v=>{p.sulco=v.sulco;p.hist=(p.hist||[]).concat([{data:iso(now()),evento:'Sulco medido',sulco:v.sulco}]);toast(v.sulco<=fxCfg().sulcoMin?'⚠ Sulco baixo: programe a troca':'Sulco registrado');});}
+function pnHist(id){const p=pnById(id);openDrawer(()=>`<header><div style="flex:1"><div class="muted small">${H([p.marca,p.modelo,p.medida].filter(Boolean).join(' · '))}</div><h2 class="mono">Pneu ${H(p.fogo)}</h2><div>${chipS('',H(p.status))} ${H(p.tipo||'')} · ${nf(p.recapes||0)} recapagem(ns)</div></div><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><section class="panel"><div class="tw"><table><thead><tr><th>Data</th><th>Evento</th><th>Equipamento / posição</th><th class="r">Leitura</th><th class="r">Horas rodadas</th><th>Motivo / obs.</th></tr></thead><tbody>${(p.hist||[]).slice().reverse().map(h=>{const e=eqById(h.equipId);return `<tr><td class="small">${fmtDT(h.data)}</td><td>${H(h.evento)}</td><td class="small">${e?H(e.codigo)+' · ':''}${H(h.pos||'')}</td><td class="r num">${h.leitura!=null?nf(h.leitura):''}</td><td class="r num">${h.horas!=null?nf(h.horas):''}</td><td class="small">${H(h.motivo||h.obs||'')}${h.sulco!=null?' · sulco '+h.sulco+' mm':''}</td></tr>`;}).join('')}</tbody></table></div></section></div>`);}
+
+/* ================= ALMOXARIFADO ================= */
+let fxItQ='',fxItCat='';
+R.almoxarifado=()=>{
+  const ativos=S.itens.filter(i=>i.ativo!==false);const abaixo=ativos.filter(i=>Number(i.min)>0&&Number(i.saldo)<=Number(i.min));
+  const L=ativos.filter(i=>(!fxItCat||i.cat===fxItCat)&&(!fxItQ||norm([i.codigo,i.descricao,i.local].join(' ')).includes(norm(fxItQ)))).sort((a,b)=>(Number(a.saldo)<=Number(a.min)&&a.min>0?0:1)-(Number(b.saldo)<=Number(b.min)&&b.min>0?0:1)||String(a.descricao).localeCompare(b.descricao));
+  const m0=mes0();const saidasMes=S.movest.filter(m=>m.tipo==='Saída'&&tt(m.data)>=m0);
+  const movs=fxSort(S.movest,'data',true).slice(0,150);
+  return `<section class="kpis">${kpiTile('Itens cadastrados',ativos.length,IT_CATS.filter(c=>ativos.some(i=>i.cat===c)).length+' categorias')}${kpiTile('Abaixo do mínimo',abaixo.length,'precisam de compra',abaixo.length?'crit':'')}
+  ${kpiTile('Valor em estoque',brl(ativos.reduce((s,i)=>s+Math.max(0,Number(i.saldo)||0)*(Number(i.custoMedio)||0),0)),'saldo × custo médio')}${kpiTile('Saídas no mês',brl(saidasMes.reduce((s,m)=>s+m.qtd*(m.custoUnit||0),0)),saidasMes.length+' retiradas')}</section>
+  ${abaixo.length?`<section class="panel"><div class="pbody row"><span class="bad">${abaixo.length} item(ns) no estoque mínimo ou abaixo.</span><span class="spacer"></span><button class="btn pri" data-fx="itSCMin">Gerar solicitação de compra desses itens</button></div></section>`:''}
+  <section class="panel"><header><h2>Itens do almoxarifado</h2><input type="search" id="fxItQ" placeholder="Código, descrição, local…" value="${H(fxItQ)}" style="max-width:220px" aria-label="Buscar item"><select id="fxItCat" style="max-width:170px" aria-label="Categoria"><option value="">Todas as categorias</option>${IT_CATS.map(c=>`<option ${fxItCat===c?'selected':''}>${c}</option>`).join('')}</select><button class="btn pri" data-fx="itNovo">+ Novo item</button></header>
+  <div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Categoria</th><th>Local</th><th class="r">Saldo</th><th class="r">Mínimo</th><th class="r">Custo médio</th><th class="r">Valor</th><th></th></tr></thead><tbody>
+  ${L.map(i=>{const low=Number(i.min)>0&&Number(i.saldo)<=Number(i.min);return `<tr><td class="mono"><b>${H(i.codigo||'')}</b></td><td><a href="#" data-fx="itVer" data-id="${i.id}">${H(i.descricao)}</a></td><td class="small">${H(i.cat)}</td><td class="small mono">${H(i.local||'')}</td><td class="r">${chipS(low?'crit':'ok',nf(i.saldo,2)+' '+H(i.un))}</td><td class="r num">${nf(i.min,2)}</td><td class="r num">${brl(i.custoMedio)}</td><td class="r num">${brl(Math.max(0,Number(i.saldo)||0)*(Number(i.custoMedio)||0))}</td>
+   <td><button class="btn sm pri" data-fx="itEntrada" data-id="${i.id}">Entrada</button> <button class="btn sm" data-fx="itSaida" data-id="${i.id}">Saída</button> <button class="btn sm ghost" data-fx="itAjuste" data-id="${i.id}">Inventário</button></td></tr>`;}).join('')||'<tr><td colspan="9" class="empty">Nenhum item. Comece por “+ Novo item”.</td></tr>'}</tbody></table></div></section>
+  <section class="panel"><header><h2>Últimas movimentações</h2></header><div class="tw"><table><thead><tr><th>Data</th><th>Movimento</th><th>Item</th><th class="r">Qtd.</th><th class="r">Custo unit.</th><th>Referência</th><th>Destino</th><th>Responsável</th></tr></thead><tbody>
+  ${movs.map(m=>{const i=itById(m.itemId);return `<tr><td class="small">${fmtDT(m.data)}</td><td>${chipS(m.tipo==='Entrada'?'ok':m.tipo==='Saída'?'info':'warn',H(m.tipo))}</td><td class="small">${H(i?i.descricao:'—')}</td><td class="r num">${m.qtd>0&&m.tipo!=='Saída'?'+':''}${m.tipo==='Saída'?'−':''}${nf(Math.abs(m.qtd),2)}</td><td class="r num">${brl(m.custoUnit)}</td><td class="small mono">${H(m.ref||'')}</td><td class="small">${H(m.destino||'')}</td><td class="small">${H(m.resp||'')}</td></tr>`;}).join('')||'<tr><td colspan="8" class="empty">Nenhuma movimentação.</td></tr>'}</tbody></table></div></section>`;
+};
+function itFields(i={}){return [{k:'codigo',label:'Código',v:i.codigo,ph:'Ex.: FLT-001'},{k:'descricao',label:'Descrição',req:true,v:i.descricao,full:true},{k:'cat',label:'Categoria',type:'select',opts:IT_CATS,v:i.cat||'Peças'},{k:'un',label:'Unidade',type:'select',opts:['un','pç','L','kg','m','cx','par','jogo','galão','balde'],v:i.un||'un'},{k:'min',label:'Estoque mínimo',type:'number',v:i.min??0},{k:'local',label:'Local (prateleira)',v:i.local},{k:'aplicacao',label:'Aplicação (em quais máquinas)',v:i.aplicacao,full:true}];}
+function itNovo(){form('Novo item do almoxarifado',[...itFields(),{k:'saldo',label:'Saldo inicial',type:'number',v:0},{k:'custoMedio',label:'Custo unitário (R$)',type:'number'}],o=>{
+  o.codigo=(o.codigo||'').toUpperCase();if(o.codigo&&S.itens.some(i=>norm(i.codigo)===norm(o.codigo)))return {k:'codigo',err:'Código já usado'};
+  const it=Object.assign({id:nextId('it','IT'),ativo:true},o,{saldo:0,custoMedio:o.custoMedio||0});S.itens.push(it);if(o.saldo>0)itMove(it,'Entrada',o.saldo,o.custoMedio||0,'Saldo inicial','');toast('Item cadastrado');},'Cadastrar');}
+function itEdit(id){const i=itById(id);form('Editar item',[...itFields(i),{k:'ativo',label:'Situação',type:'select',opts:[{v:'sim',l:'Ativo'},{v:'nao',l:'Inativo (não usar mais)'}],v:i.ativo===false?'nao':'sim'}],o=>{o.codigo=(o.codigo||'').toUpperCase();Object.assign(i,o,{ativo:o.ativo!=='nao'});toast('Item atualizado');});}
+function itEntrada(id){const i=itById(id);form('Entrada · '+i.descricao,[{k:'qtd',label:'Quantidade ('+i.un+')',type:'number',req:true},{k:'custo',label:'Custo unitário (R$)',type:'number',req:true,v:i.custoMedio},{k:'nf',label:'NF',req:true},{k:'fornecedor',label:'Fornecedor',list:fornecList()}],o=>{if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};itMove(i,'Entrada',o.qtd,o.custo,'NF '+o.nf,o.fornecedor||'');log(i.codigo||i.descricao,'Entrada '+nf(o.qtd,2)+' '+i.un);toast('Entrada registrada');},'Registrar entrada');}
+function itSaida(id){const i=itById(id);form('Saída · '+i.descricao,[{k:'qtd',label:'Quantidade ('+i.un+')',type:'number',req:true,help:'Saldo: '+nf(i.saldo,2)+' '+i.un},{k:'destino',label:'Para quem / onde',type:'select',opts:['Ordem de serviço','Setor','Colaborador','Equipamento','Descarte']},{k:'ref',label:'Nº da OS, setor ou nome',req:true,list:S.os.filter(osAberta).map(o=>o.id)},{k:'resp',label:'Quem retirou',req:true}],o=>{
+  if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};if(o.qtd>Number(i.saldo))return {k:'qtd',err:'Saldo insuficiente ('+nf(i.saldo,2)+')'};
+  const os=o.destino==='Ordem de serviço'&&osById(String(o.ref).toUpperCase());if(o.destino==='Ordem de serviço'&&!os)return {k:'ref',err:'OS não encontrada'};
+  itMove(i,'Saída',o.qtd,null,os?os.id:o.ref,o.destino+' · '+o.resp);if(os){os.pecas=(os.pecas||[]).concat([{itemId:i.id,desc:i.descricao,qtd:o.qtd,un:i.un,custo:Number(i.custoMedio)||0}]);log(os.id,'Peça: '+i.descricao);}
+  toast('Saída registrada');},'Registrar saída');}
+function itAjuste(id){const i=itById(id);form('Inventário · '+i.descricao,[{k:'contado',label:'Quantidade contada na prateleira',type:'number',req:true,help:'Saldo no sistema: '+nf(i.saldo,2)+' '+i.un},{k:'obs',label:'Observação'}],o=>{const d=r2(o.contado-(Number(i.saldo)||0));if(!d){toast('Saldo conferido, sem diferença');return;}itMove(i,'Ajuste',d,null,'Inventário',o.obs||'');log(i.codigo||i.descricao,'Inventário: diferença '+nf(d,2));toast('Saldo ajustado ('+(d>0?'+':'')+nf(d,2)+')');},'Registrar');}
+function itVer(id){openDrawer(()=>{const i=itById(id);const m=fxSort(S.movest.filter(x=>x.itemId===id),'data',true);return `<header><div style="flex:1"><div class="muted small">${H(i.cat)} · ${H(i.local||'sem local')}</div><h2>${H(i.descricao)}</h2><div class="mono">${H(i.codigo||'')}</div></div><button class="btn" data-fx="itEdit" data-id="${i.id}">Editar</button><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><section class="panel"><div class="pbody facts"><div><small>Saldo</small><b>${nf(i.saldo,2)} ${H(i.un)}</b></div><div><small>Mínimo</small><b>${nf(i.min,2)}</b></div><div><small>Custo médio</small><b>${brl(i.custoMedio)}</b></div><div><small>Aplicação</small><b>${H(i.aplicacao||'—')}</b></div></div></section>
+  <section class="panel"><header><h2>Movimentações</h2></header><div class="tw"><table><thead><tr><th>Data</th><th>Movimento</th><th class="r">Qtd.</th><th class="r">Custo unit.</th><th>Referência</th><th>Destino</th></tr></thead><tbody>${m.map(x=>`<tr><td class="small">${fmtDT(x.data)}</td><td>${H(x.tipo)}</td><td class="r num">${nf(x.qtd,2)}</td><td class="r num">${brl(x.custoUnit)}</td><td class="small mono">${H(x.ref||'')}</td><td class="small">${H(x.destino||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sem movimentos.</td></tr>'}</tbody></table></div></section></div>`;});}
+function itSCMin(){const ab=S.itens.filter(i=>i.ativo!==false&&Number(i.min)>0&&Number(i.saldo)<=Number(i.min));
+  const sc={id:nextId('sc','SC'),data:iso(now()),solicitante:ME&&ME.nome||'',setor:'Almoxarifado',urgencia:'Normal',justificativa:'Reposição de estoque mínimo',status:'Solicitada',itens:ab.map(i=>({itemId:i.id,desc:i.descricao,un:i.un,qtd:Math.max(1,r2(Number(i.min)*2-Number(i.saldo)))})),cotacoes:[],vencedora:null,recebimentos:[]};
+  S.compras.push(sc);log(sc.id,'Solicitação criada com '+sc.itens.length+' itens abaixo do mínimo');toast(sc.id+' criada. Ajuste as quantidades se precisar.');save();go('compras');setTimeout(()=>scDrawer(sc.id),0);}
+
+/* ================= COMPRAS ================= */
+let fxScTab='and';
+const scChip=s=>chipS(s==='Recebida'?'ok':s==='Cancelada'||s==='Reprovada'?'':s==='Aprovada'||s==='Pedido emitido'?'info':s==='Recebida parcial'?'acc':'warn',H(s));
+const scValor=sc=>sc.vencedora!=null&&sc.cotacoes[sc.vencedora]?Number(sc.cotacoes[sc.vencedora].valor)||0:null;
+const scResumo=sc=>(sc.itens||[]).map(i=>`${nf(i.qtd,2)} ${i.un||''} ${i.desc}`).join(' · ');
+R.compras=()=>{
+  const fin=['Recebida','Cancelada','Reprovada'];const and=S.compras.filter(x=>!fin.includes(x.status)),m0=mes0(),d90=now()-90*DAY;
+  const aguard=and.filter(x=>x.status==='Em cotação'&&x.vencedora!=null);
+  const gastoMes=S.compras.reduce((s,x)=>s+(x.recebimentos||[]).filter(r=>tt(r.data)>=m0).reduce((a,r)=>a+(Number(r.valor)||0),0),0);
+  const econ=S.compras.filter(x=>x.vencedora!=null&&(x.cotacoes||[]).length>1&&tt(x.data)>=d90&&!['Cancelada','Reprovada'].includes(x.status)).reduce((s,x)=>s+(Math.max(...x.cotacoes.map(c=>Number(c.valor)||0))-scValor(x)),0);
+  const L=fxSort(fxScTab==='and'?and:S.compras.filter(x=>fin.includes(x.status)),'data',true);
+  const urg=x=>x.urgencia==='Urgente'?0:1;if(fxScTab==='and')L.sort((a,b)=>urg(a)-urg(b)||tt(a.data)-tt(b.data));
+  const forn=(S.cad&&S.cad.fornecedores)||[];
+  return `<section class="kpis">${kpiTile('Aguardando aprovação',aguard.length,canApprove()?'com cotação escolhida':'supervisor ou administrador aprova',aguard.length&&canApprove()?'warn':'')}${kpiTile('Em cotação',and.filter(x=>x.status==='Em cotação'||x.status==='Solicitada').length,'solicitações abertas')}
+  ${kpiTile('Pedidos a receber',and.filter(x=>x.status==='Pedido emitido'||x.status==='Recebida parcial').length,'pedidos emitidos')}${kpiTile('Compras recebidas no mês',brl(gastoMes),'valor das notas recebidas')}${kpiTile('Economia nas cotações',brl(econ),'90 dias · maior cotação − escolhida')}</section>
+  <section class="panel"><header><h2>Solicitações de compra</h2><span class="hint">Alçada: acima de ${brl(fxCfg().alcada)} só o administrador aprova</span>${ME&&ME.perfil==='admin'?'<button class="btn" data-fx="cfgEdit">⚙ Configurar</button>':''}<button class="btn pri" data-fx="scNova">+ Nova solicitação</button></header>
+  <div class="pbody" style="padding-block:0"><div class="tabs"><button class="${fxScTab==='and'?'on':''}" data-fx="scTab" data-id="and">Em andamento (${and.length})</button><button class="${fxScTab==='fin'?'on':''}" data-fx="scTab" data-id="fin">Finalizadas</button></div></div>
+  <div class="tw"><table><thead><tr><th>Nº</th><th>Data</th><th>Solicitante</th><th>Itens</th><th>Urgência</th><th>Situação</th><th class="r">Cotações</th><th>Fornecedor escolhido</th><th class="r">Valor</th><th>Pedido</th></tr></thead><tbody>
+  ${L.map(x=>{const v=x.vencedora!=null?x.cotacoes[x.vencedora]:null;return `<tr class="click" data-fx="scVer" data-id="${x.id}"><td class="mono"><b>${H(x.id)}</b></td><td class="small">${fmtD(x.data)}</td><td class="small">${H(x.solicitante)}<div class="muted">${H(x.setor||'')}</div></td><td class="small">${H(scResumo(x)).slice(0,140)}</td><td>${x.urgencia==='Urgente'?chipS('crit','Urgente'):'<span class="small muted">Normal</span>'}</td><td>${scChip(x.status)}</td><td class="r num">${(x.cotacoes||[]).length}</td><td class="small">${H(v?v.fornecedor:'')}</td><td class="r num">${v?brl(v.valor):'—'}</td><td class="mono small">${H(x.pedido?x.pedido.num:'')}</td></tr>`;}).join('')||'<tr><td colspan="10" class="empty">Nenhuma solicitação.</td></tr>'}</tbody></table></div>
+  <div class="formula"><b>Fluxo:</b> solicitação → cotações (o ideal são 3) → escolher a melhor → aprovação → pedido de compra → recebimento da nota. No recebimento, peças entram no almoxarifado e combustível entra no tanque automaticamente.</div></section>
+  <section class="panel"><header><h2>Fornecedores</h2><button class="btn" data-fx="fnNovo">+ Fornecedor</button></header><div class="tw"><table><thead><tr><th>Nome</th><th>CNPJ</th><th>Categoria</th><th>Contato</th><th>Telefone</th><th>E-mail</th><th class="r">Compras (90 d)</th></tr></thead><tbody>
+  ${forn.map(f=>`<tr><td><b>${H(f.nome)}</b></td><td class="mono small">${H(f.cnpj||'')}</td><td class="small">${H(f.categoria||'')}</td><td class="small">${H(f.contato||'')}</td><td class="small num">${H(f.tel||'')}</td><td class="small">${H(f.email||'')}</td><td class="r num">${brl(S.compras.filter(x=>x.pedido&&x.pedido.fornecedor===f.nome&&tt(x.pedido.data)>=d90).reduce((s,x)=>s+(Number(x.pedido.valor)||0),0))}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhum fornecedor cadastrado.</td></tr>'}</tbody></table></div></section>`;
+};
+function scItemOpts(){return [{v:'',l:'— Outro item (descrever abaixo) —'},...S.tanques.map(t=>({v:'TQ:'+t.id,l:'⛽ '+t.comb+' (vai para o '+t.nome+')'})),...S.itens.filter(i=>i.ativo!==false).sort((a,b)=>String(a.descricao).localeCompare(b.descricao)).map(i=>({v:i.id,l:`${i.codigo?i.codigo+' · ':''}${i.descricao} (saldo ${nf(i.saldo,2)} ${i.un})`}))];}
+function scItemFrom(o){if(o.itemId&&o.itemId.startsWith('TQ:')){const t=tqById(o.itemId.slice(3));return {itemId:o.itemId,desc:t.comb,un:t.id==='P20'?'cil.':'L',qtd:o.qtd};}
+  const i=o.itemId&&itById(o.itemId);return i?{itemId:i.id,desc:i.descricao,un:i.un,qtd:o.qtd}:{itemId:null,desc:o.desc,un:o.un||'un',qtd:o.qtd};}
+function scNova(pre){form('Nova solicitação de compra',[{k:'itemId',label:'Item',type:'select',opts:scItemOpts(),v:pre&&pre.itemId||''},{k:'desc',label:'Descrição (se for outro item)',full:true},{k:'qtd',label:'Quantidade',type:'number',req:true,v:pre&&pre.qtd},{k:'un',label:'Unidade (se for outro item)',v:'un'},
+  {k:'setor',label:'Setor',type:'select',opts:['Manutenção','Almoxarifado','Operação','Combustível','Administrativo','Transporte','Armazém'],v:pre&&pre.setor||'Manutenção'},{k:'urgencia',label:'Urgência',type:'select',opts:['Normal','Urgente']},{k:'justificativa',label:'Para que é a compra',req:true,full:true,type:'textarea',v:pre&&pre.just}],o=>{
+  if(!o.itemId&&!o.desc)return {k:'desc',err:'Escolha um item ou descreva'};if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};
+  const sc={id:nextId('sc','SC'),data:iso(now()),solicitante:ME&&ME.nome||'',setor:o.setor,urgencia:o.urgencia,justificativa:o.justificativa,status:'Solicitada',itens:[scItemFrom(o)],cotacoes:[],vencedora:null,recebimentos:[]};
+  S.compras.push(sc);log(sc.id,'Solicitação criada');toast(sc.id+' criada. Pode adicionar mais itens e as cotações.');setTimeout(()=>scDrawer(sc.id),0);},'Criar solicitação');}
+function scDrawer(id){openDrawer(()=>{const x=scById(id);if(!x)return '';const ed=['Solicitada','Em cotação'].includes(x.status);const v=scValor(x);const alc=fxCfg().alcada;
+  const podeAprovar=canApprove()&&x.status==='Em cotação'&&x.vencedora!=null&&(v<=alc||ME.perfil==='admin');
+  const minC=(x.cotacoes||[]).length?Math.min(...x.cotacoes.map(c=>Number(c.valor)||Infinity)):null;
+  return `<header><div style="flex:1"><div class="muted small">${fmtDT(x.data)} · ${H(x.solicitante)} · ${H(x.setor||'')}</div><h2 class="mono">${H(x.id)}</h2><div>${scChip(x.status)} ${x.urgencia==='Urgente'?chipS('crit','Urgente'):''} ${x.pedido?`<span class="tag">Pedido ${H(x.pedido.num)}</span>`:''}</div></div>
+  ${x.pedido?`<button class="btn" data-fx="pcPrint" data-id="${x.id}">Imprimir pedido</button>`:''}<button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><div class="row">${podeAprovar?`<button class="btn pri" data-fx="scAprovar" data-id="${x.id}">✔ Aprovar compra</button><button class="btn danger" data-fx="scReprovar" data-id="${x.id}">Reprovar</button>`:''}
+   ${canApprove()&&x.status==='Em cotação'&&x.vencedora!=null&&!podeAprovar?`<span class="small bad">Valor acima da alçada de ${brl(alc)}: só o administrador aprova.</span>`:''}${!canApprove()&&x.status==='Em cotação'&&x.vencedora!=null?'<span class="small muted">Aguardando aprovação de um supervisor ou administrador.</span>':''}
+   ${x.status==='Aprovada'?`<button class="btn pri" data-fx="pcEmitir" data-id="${x.id}">Emitir pedido de compra</button>`:''}${['Pedido emitido','Recebida parcial'].includes(x.status)?`<button class="btn pri" data-fx="scReceber" data-id="${x.id}">📦 Registrar recebimento</button>`:''}
+   ${!['Recebida','Cancelada','Reprovada'].includes(x.status)?`<button class="btn danger" data-fx="scCancelar" data-id="${x.id}">Cancelar</button>`:''}</div>
+  <section class="panel"><div class="pbody"><b>Justificativa:</b> ${H(x.justificativa||'')}${x.aprovadoPor?`<br><b>Aprovado por:</b> ${H(x.aprovadoPor)} em ${fmtDT(x.aprovadoEm)}`:''}${x.motivo?`<br><b>Motivo:</b> ${H(x.motivo)}`:''}</div></section>
+  <section class="panel"><header><h2>Itens</h2>${ed?`<button class="btn sm" data-fx="scAddItem" data-id="${x.id}">+ Item</button>`:''}</header><div class="tw"><table><thead><tr><th>Item</th><th class="r">Quantidade</th><th>Destino ao receber</th><th class="r">Recebido</th><th></th></tr></thead><tbody>
+  ${x.itens.map((i,k)=>{const rec=(x.recebimentos||[]).reduce((s,r)=>s+(Number((r.qtds||[])[k])||0),0);return `<tr><td>${H(i.desc)}</td><td class="r num">${nf(i.qtd,2)} ${H(i.un||'')}</td><td class="small">${i.itemId&&String(i.itemId).startsWith('TQ:')?'Tanque de combustível':i.itemId?'Almoxarifado':'Uso direto'}</td><td class="r num">${nf(rec,2)}</td><td>${ed?`<button class="btn sm ghost" data-fx="scRemItem" data-id="${x.id}" data-k="${k}">Remover</button>`:''}</td></tr>`;}).join('')}</tbody></table></div></section>
+  <section class="panel"><header><h2>Cotações</h2><span class="hint">O ideal são 3 fornecedores</span>${ed?`<button class="btn sm pri" data-fx="scCot" data-id="${x.id}">+ Cotação</button>`:''}</header><div class="tw"><table><thead><tr><th>Fornecedor</th><th class="r">Valor total</th><th class="r">Prazo</th><th>Pagamento</th><th>Obs.</th><th></th></tr></thead><tbody>
+  ${(x.cotacoes||[]).map((c,k)=>`<tr><td><b>${H(c.fornecedor)}</b></td><td class="r num">${brl(c.valor)} ${Number(c.valor)===minC&&x.cotacoes.length>1?chipS('ok','Menor'):''}</td><td class="r num">${c.prazo!=null?nf(c.prazo)+' dias':'—'}</td><td class="small">${H(c.cond||'')}</td><td class="small">${H(c.obs||'')}</td><td>${x.vencedora===k?chipS('acc','Escolhida'):ed?`<button class="btn sm" data-fx="scEscolher" data-id="${x.id}" data-k="${k}">Escolher</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Nenhuma cotação ainda.</td></tr>'}</tbody></table></div></section>
+  ${(x.recebimentos||[]).length?`<section class="panel"><header><h2>Recebimentos</h2></header><div class="tw"><table><thead><tr><th>Data</th><th>NF</th><th class="r">Valor</th><th>Recebido por</th></tr></thead><tbody>${x.recebimentos.map(r=>`<tr><td class="small">${fmtDT(r.data)}</td><td class="mono">${H(r.nf)}</td><td class="r num">${brl(r.valor)}</td><td class="small">${H(r.por||'')}</td></tr>`).join('')}</tbody></table></div></section>`:''}
+  <section class="panel"><header><h2>Histórico</h2></header><div class="pbody timeline">${histFor([x.id])}</div></section></div>`;});}
+function scAddItem(id){const x=scById(id);form('Adicionar item · '+x.id,[{k:'itemId',label:'Item',type:'select',opts:scItemOpts()},{k:'desc',label:'Descrição (se for outro item)',full:true},{k:'qtd',label:'Quantidade',type:'number',req:true},{k:'un',label:'Unidade (se for outro item)',v:'un'}],o=>{if(!o.itemId&&!o.desc)return {k:'desc',err:'Escolha um item ou descreva'};if(!(o.qtd>0))return {k:'qtd',err:'Informe a quantidade'};x.itens.push(scItemFrom(o));if(x.vencedora!=null){x.vencedora=null;toast('Item incluído. Refaça as cotações com o novo item.');}else toast('Item incluído');},'Adicionar');}
+function scCot(id){const x=scById(id);form('Cotação · '+x.id,[{k:'fornecedor',label:'Fornecedor',req:true,list:fornecList()},{k:'valor',label:'Valor total (R$)',type:'number',req:true,help:'Some todos os itens da solicitação, com frete e impostos'},{k:'prazo',label:'Prazo de entrega (dias)',type:'number'},{k:'cond',label:'Condição de pagamento',ph:'Ex.: 28 dias'},{k:'obs',label:'Observação',full:true}],o=>{
+  if(!(o.valor>0))return {k:'valor',err:'Informe o valor'};x.cotacoes=(x.cotacoes||[]).concat([o]);if(x.status==='Solicitada')x.status='Em cotação';
+  if(!fornecList().includes(o.fornecedor))S.cad.fornecedores=((S.cad&&S.cad.fornecedores)||[]).concat([{nome:o.fornecedor}]);
+  log(x.id,`Cotação: ${o.fornecedor} ${brl(o.valor)}`);toast('Cotação incluída');},'Incluir');}
+function scEscolher(id,k){const x=scById(id);x.vencedora=Number(k);if(x.status==='Solicitada')x.status='Em cotação';const c=x.cotacoes[x.vencedora];log(x.id,`Cotação escolhida: ${c.fornecedor} ${brl(c.valor)}`);toast('Cotação escolhida. Agora falta a aprovação.');refresh();}
+function scAprovar(id){const x=scById(id);if(!canApprove())return;const v=scValor(x);if(v>fxCfg().alcada&&ME.perfil!=='admin'){toast('Acima da alçada: só o administrador aprova');return;}
+  const menor=Math.min(...x.cotacoes.map(c=>Number(c.valor)||Infinity));
+  const fin=obs=>{x.status='Aprovada';x.aprovadoPor=ME.nome;x.aprovadoEm=iso(now());if(obs)x.motivo='Escolhida cotação que não é a menor: '+obs;log(x.id,'Aprovada por '+ME.nome+(obs?' · '+obs:''));toast(x.id+' aprovada');};
+  if(v>menor)form('Aprovar compra que não é a menor cotação',[{k:'obs',label:'Por que escolher esta cotação?',req:true,full:true,ph:'Ex.: prazo de entrega, qualidade, garantia'}],o=>fin(o.obs),'Aprovar');else{fin();refresh();}}
+function scReprovar(id){const x=scById(id);form('Reprovar '+x.id,[{k:'motivo',label:'Motivo',req:true,full:true}],o=>{x.status='Reprovada';x.motivo=o.motivo;log(x.id,'Reprovada: '+o.motivo);toast(x.id+' reprovada');},'Reprovar');}
+function scCancelar(id){const x=scById(id);form('Cancelar '+x.id,[{k:'motivo',label:'Motivo',req:true,full:true}],o=>{x.status='Cancelada';x.motivo=o.motivo;log(x.id,'Cancelada: '+o.motivo);toast(x.id+' cancelada');},'Cancelar');}
+function pcEmitir(id){const x=scById(id);const c=x.cotacoes[x.vencedora];form('Emitir pedido de compra',[{k:'prazo',label:'Entrega combinada para',type:'datetime',v:iso(now()+(Number(c.prazo)||3)*DAY)},{k:'entrega',label:'Local de entrega',v:'Ziran Salvador'},{k:'obs',label:'Observação no pedido',full:true}],o=>{
+  x.pedido={num:nextId('pc','PC'),data:iso(now()),fornecedor:c.fornecedor,valor:Number(c.valor)||0,prazo:o.prazo,entrega:o.entrega,cond:c.cond||'',obs:o.obs||'',por:ME&&ME.nome||''};x.status='Pedido emitido';
+  log(x.id,'Pedido '+x.pedido.num+' emitido para '+c.fornecedor);toast('Pedido '+x.pedido.num+' emitido');setTimeout(()=>pcPrint(x.id),300);},'Emitir pedido');}
+function pcPrint(id){const x=scById(id),p=x.pedido;if(!p)return;const f=((S.cad&&S.cad.fornecedores)||[]).find(z=>z.nome===p.fornecedor)||{};
+  printDoc(docHead('Pedido de Compra',p.num,'Solicitação '+x.id)+`<div class="dgrid">${dF('Fornecedor',p.fornecedor)}${dF('CNPJ',f.cnpj||'')}${dF('Contato',[f.contato,f.tel].filter(Boolean).join(' · '))}${dF('Data do pedido',fmtDT(p.data))}${dF('Entrega combinada',fmtDT(p.prazo))}${dF('Local de entrega',p.entrega)}${dF('Condição de pagamento',p.cond)}${dF('Solicitante',x.solicitante+' · '+(x.setor||''))}${dF('Aprovado por',x.aprovadoPor?x.aprovadoPor+' em '+fmtD(x.aprovadoEm):'')}</div>
+  <table class="dtab"><thead><tr><th style="width:40px">Item</th><th>Descrição</th><th style="width:110px">Quantidade</th></tr></thead><tbody>${x.itens.map((i,k)=>`<tr><td>${k+1}</td><td>${H(i.desc)}</td><td>${nf(i.qtd,2)} ${H(i.un||'')}</td></tr>`).join('')}</tbody></table>
+  <div class="dgrid two">${dF('Valor total do pedido',brl(p.valor),'big')}${dF('Observação',p.obs)}</div><p class="dnote">Favor informar o número do pedido ${H(p.num)} na nota fiscal.</p>`+sigs(['Comprador','Aprovação','Fornecedor (aceite)']));}
+function scReceber(id){const x=scById(id);const c=x.cotacoes[x.vencedora];const multi=x.itens.length>1;
+  const falta=x.itens.map((i,k)=>Math.max(0,r2(i.qtd-(x.recebimentos||[]).reduce((s,r)=>s+(Number((r.qtds||[])[k])||0),0))));
+  const fields=[{k:'nf',label:'Nº da nota fiscal',req:true},{k:'data',label:'Data do recebimento',type:'datetime',v:iso(now())}];
+  if(!multi)fields.push({k:'valor',label:'Valor total da nota (R$)',type:'number',req:true,v:falta[0]===x.itens[0].qtd?c.valor:null});
+  x.itens.forEach((i,k)=>{fields.push({k:'q'+k,label:`Chegou: ${i.desc} (${i.un||''})`,type:'number',v:falta[k],help:'Faltavam '+nf(falta[k],2)});if(multi)fields.push({k:'v'+k,label:`Valor desse item na nota (R$)`,type:'number',v:falta[k]?null:0});});
+  form('Registrar recebimento · '+x.id,fields,o=>{const qs=x.itens.map((_,k)=>Number(o['q'+k])||0);if(!qs.some(q=>q>0))return {k:'q0',err:'Informe o que chegou'};
+    for(let k=0;k<qs.length;k++)if(multi&&qs[k]>0&&!(o['v'+k]>=0&&o['v'+k]!==null))return {k:'v'+k,err:'Informe o valor desse item'};
+    const vals=x.itens.map((_,k)=>multi?(Number(o['v'+k])||0):(qs[k]>0?Number(o.valor)||0:0));const total=vals.reduce((a,b)=>a+b,0);
+    qs.forEach((q,k)=>{if(!q)return;const i=x.itens[k],cu=vals[k]/q;
+      if(i.itemId&&String(i.itemId).startsWith('TQ:')){const t=tqById(i.itemId.slice(3));if(t){tqMove(t,q,cu);S.abast.push({id:nextId('ab','AB'),tipo:'Entrada',data:o.data||iso(now()),tanqueId:t.id,comb:t.comb,qtd:q,valor:r2(vals[k]),custoUnit:r2(cu),nf:o.nf,fornecedor:c.fornecedor,origem:'Compra '+x.pedido.num,resp:ME&&ME.nome||''});log(t.nome,`Entrada de ${nf(q)} pela compra ${x.pedido.num}`);}}
+      else if(i.itemId){const it=itById(i.itemId);if(it)itMove(it,'Entrada',q,cu,x.pedido.num+' · NF '+o.nf,c.fornecedor);}});
+    x.recebimentos=(x.recebimentos||[]).concat([{data:o.data||iso(now()),nf:o.nf,valor:r2(total),qtds:qs,por:ME&&ME.nome||''}]);
+    const ok=x.itens.every((i,k)=>(x.recebimentos.reduce((s,r)=>s+(Number((r.qtds||[])[k])||0),0))>=i.qtd-0.0001);x.status=ok?'Recebida':'Recebida parcial';
+    log(x.id,`Recebimento NF ${o.nf} · ${brl(total)}${ok?'':' (parcial)'}`);toast(ok?'Compra recebida. Estoque atualizado.':'Recebimento parcial registrado');},'Registrar recebimento');}
+function cfgEdit(){const c=fxCfg();form('Configurações de compras e pneus',[{k:'alcada',label:'Alçada do supervisor (R$)',type:'number',req:true,v:c.alcada,help:'Compras acima desse valor só o administrador aprova'},{k:'sulcoMin',label:'Sulco mínimo do pneu (mm)',type:'number',req:true,v:c.sulcoMin}],o=>{S.cad.config=Object.assign({},S.cad.config||{},o);toast('Configurações salvas');});}
+function fnNovo(){form('Novo fornecedor',[{k:'nome',label:'Nome / razão social',req:true,full:true},{k:'cnpj',label:'CNPJ'},{k:'categoria',label:'Categoria',ph:'Ex.: Peças, Combustível, Pneus'},{k:'contato',label:'Contato'},{k:'tel',label:'Telefone'},{k:'email',label:'E-mail'}],o=>{if(fornecList().some(n=>norm(n)===norm(o.nome)))return {k:'nome',err:'Já cadastrado'};S.cad.fornecedores=((S.cad&&S.cad.fornecedores)||[]).concat([o]);toast('Fornecedor cadastrado');},'Cadastrar');}
+function tqSC(id){const t=tqById(id);const falta=t.cap?Math.max(0,Math.round(t.cap*0.9-Number(t.saldo))):null;scNova({itemId:'TQ:'+t.id,qtd:falta,setor:'Combustível',just:`Reposição do ${t.nome} (saldo ${nf(t.saldo)} de ${nf(t.cap)})`});}
+
+/* ---------- eventos dos novos módulos ---------- */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-fx]');if(!b||!inApp)return;if(b.tagName==='A')e.preventDefault();const id=b.dataset.id,fx=b.dataset.fx;
+  const A={eqNovo,eqEdit:()=>eqEdit(id),eqVer:()=>eqDrawer(id),plPadrao:()=>aplicarPlano(id),plNovo:()=>plNovo(id),plEdit:()=>plEdit(id),plOS:()=>plOS(id),
+    abNovo:()=>abNovo(id),tqPadrao,tqEdit:()=>tqEdit(id),tqEntrada:()=>tqEntrada(id),tqMedicao:()=>tqMedicao(id),tqSC:()=>tqSC(id),
+    osNova:()=>osNova(id),osVer:()=>osDrawer(id),osTab:()=>{fxOsTab=id;render();},osIniciar:()=>osSet(id,'Em execução'),osAguardar:()=>osSet(id,'Aguardando peça'),osConcluir:()=>osConcluir(id),osCancelar:()=>osCancelar(id),osEditar:()=>osEditar(id),osPeca:()=>osPeca(id),osPecaExt:()=>osPecaExt(id),osPrint:()=>osPrint(id),
+    pnTela:()=>{fxPnEq=id;closeAll();go('pneus');},pnNovo,pnTrocar:()=>pnTrocar(id,b.dataset.pos),pnRecap:()=>pnSet(id,'Recapagem','Enviado para recapagem'),pnSucata:()=>pnSet(id,'Sucata','Enviado para sucata'),pnVoltou:()=>pnVoltou(id),pnSulco:()=>pnSulco(id),pnHist:()=>pnHist(id),
+    itNovo,itEdit:()=>itEdit(id),itEntrada:()=>itEntrada(id),itSaida:()=>itSaida(id),itAjuste:()=>itAjuste(id),itVer:()=>itVer(id),itSCMin,
+    scNova:()=>scNova(),scVer:()=>scDrawer(id),scTab:()=>{fxScTab=id;render();},scAddItem:()=>scAddItem(id),scRemItem:()=>{const x=scById(id);x.itens.splice(Number(b.dataset.k),1);x.vencedora=null;refresh();},scCot:()=>scCot(id),scEscolher:()=>scEscolher(id,b.dataset.k),
+    scAprovar:()=>scAprovar(id),scReprovar:()=>scReprovar(id),scCancelar:()=>scCancelar(id),pcEmitir:()=>pcEmitir(id),pcPrint:()=>pcPrint(id),scReceber:()=>scReceber(id),fnNovo,cfgEdit};
+  if(A[fx]){e.stopPropagation();A[fx]();}},true);
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='fxAbEq'){fxAbEq=t.value;render();}if(t.id==='fxAbPer'){fxAbPer=+t.value;render();}if(t.id==='fxPnEq'){fxPnEq=t.value;render();}if(t.id==='fxItCat'){fxItCat=t.value;render();}});
+let fxQT;document.addEventListener('input',e=>{const t=e.target;if(t.id==='fxEqQ'||t.id==='fxItQ'){clearTimeout(fxQT);fxQT=setTimeout(()=>{if(t.id==='fxEqQ')fxEqQ=t.value;else fxItQ=t.value;const pos=t.selectionStart;render();const n=$('#'+t.id);if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(_){}}},250);}});
 
 /* ============ eventos ============ */
 document.addEventListener('click',e=>{
