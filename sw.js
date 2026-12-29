@@ -1,6 +1,6 @@
 // Ziran Campo: guarda as telas do app para abrir mesmo sem internet.
 // Os dados (abastecimentos, OS) ficam no próprio Firebase, que também funciona sem sinal.
-const CACHE='ziran-campo-v1';
+const CACHE='ziran-campo-v2';
 const BASE=['app.html','firebase-config.js','manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(BASE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

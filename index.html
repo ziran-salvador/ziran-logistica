@@ -10,7 +10,7 @@
    Permite escolher o banco do Firestore pelo nome (FIRESTORE_DATABASE em firebase-config.js). */
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut,updateProfile} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,writeBatch,query,orderBy,limit} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore,collection,doc,onSnapshot,setDoc,updateDoc,writeBatch,query,orderBy,limit,where,getDocs} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const wrapUser=u=>{if(u&&!u.updateProfile)u.updateProfile=x=>updateProfile(u,x);return u;};
 const authOf=app=>{const a=getAuth(app);return {
   set languageCode(v){a.languageCode=v;},get languageCode(){return a.languageCode;},
@@ -19,7 +19,7 @@ const authOf=app=>{const a=getAuth(app);return {
   createUserWithEmailAndPassword:(e,p)=>createUserWithEmailAndPassword(a,e,p).then(c=>(wrapUser(c.user),c)),
   sendPasswordResetEmail:e=>sendPasswordResetEmail(a,e),signOut:()=>signOut(a)};};
 const qsnap=s=>s;
-const Q=q=>({orderBy:(f,d)=>Q(query(q,orderBy(f,d))),limit:n=>Q(query(q,limit(n))),onSnapshot:(cb,err)=>onSnapshot(q,s=>cb(qsnap(s)),err)});
+const Q=q=>({orderBy:(f,d)=>Q(query(q,orderBy(f,d))),limit:n=>Q(query(q,limit(n))),where:(f,o,v)=>Q(query(q,where(f,o,v))),get:()=>getDocs(q).then(s=>({docs:s.docs.map(d=>({id:d.id,data:()=>d.data()}))})),onSnapshot:(cb,err)=>onSnapshot(q,s=>cb(qsnap(s)),err)});
 const D=r=>({_r:r,id:r.id,onSnapshot:(cb,err)=>onSnapshot(r,s=>cb({exists:s.exists(),id:s.id,data:()=>s.data()}),err),set:d=>setDoc(r,d),update:d=>updateDoc(r,d)});
 let fs=null;
 const dbw={collection:c=>{const cr=collection(fs,c);return Object.assign(Q(cr),{doc:id=>D(doc(fs,c,id))});},
@@ -201,6 +201,9 @@ td.r,th.r{text-align:right}
 .timeline{display:flex;flex-direction:column;gap:0;font-size:13px}
 .timeline div{display:grid;grid-template-columns:120px 1fr;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line2)}
 .drop{border:2px dashed var(--line);border-radius:8px;padding:22px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;background:var(--surface2)}
+.fgal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.fgal figure{margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface2);position:relative}.fgal img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;cursor:zoom-in}.fgal figcaption{font-size:12px;padding:5px 8px;line-height:1.3}.fgal .del{position:absolute;top:6px;right:6px;padding:2px 8px;min-height:0}
+.fzoom{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;cursor:zoom-out}.fzoom img{max-width:96vw;max-height:84vh;object-fit:contain}.fzoom div{color:#fff;font-size:14px}
+.pdocfotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}.pdocfotos img{width:100%;height:150px;object-fit:cover;border:1px solid #999}
 .drop.over{border-color:var(--accent);background:var(--accentSoft)}
 .cols-ex{font-family:var(--f-mono);font-size:12px;color:var(--muted);line-height:1.6}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#141414;border-left:4px solid var(--accent);color:#fff;padding:10px 16px;border-radius:8px;z-index:40;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 32px)}
@@ -304,7 +307,7 @@ body.locked .app{display:none}
     <div class="side-foot">
       <span id="sync">Sincronizado</span>
       <a href="app.html" style="color:var(--navHi);font-weight:600;text-decoration:none">📱 App de campo (oficina e abastecimento)</a>
-      <span>Ziran Logística v1.4</span>
+      <span>Ziran Logística v1.5</span>
     </div>
   </aside>
   <div class="main">
@@ -1406,8 +1409,8 @@ R.abastecimento=()=>{
   <div class="formula"><b>Como calcular:</b> litros do abastecimento ÷ horas trabalhadas desde o abastecimento anterior. Consumo acima de 25% da média do próprio equipamento pode indicar vazamento, desvio de combustível ou problema mecânico.</div></section>
   <section class="panel"><header><h2>Lançamentos de combustível</h2><select id="fxAbEq" style="max-width:220px" aria-label="Equipamento"><option value="">Todos os equipamentos</option>${eqOpts().map(o=>`<option value="${o.v}" ${fxAbEq===o.v?'selected':''}>${H(o.l)}</option>`).join('')}</select>
    <select id="fxAbPer" style="max-width:150px" aria-label="Período">${[[7,'Últimos 7 dias'],[30,'Últimos 30 dias'],[90,'Últimos 90 dias'],[0,'Tudo']].map(([v,l])=>`<option value="${v}" ${fxAbPer===v?'selected':''}>${l}</option>`).join('')}</select></header>
-  <div class="tw"><table><thead><tr><th>Data</th><th>Lançamento</th><th>Equipamento / tanque</th><th>Combustível</th><th class="r">Quantidade</th><th class="r">Leitura</th><th>Origem / NF</th><th class="r">Valor</th><th>Responsável</th></tr></thead><tbody>
-  ${lanc.map(a=>{const e=eqById(a.equipId),t=tqById(a.tanqueId);return `<tr><td class="small">${fmtDT(a.data)}</td><td>${chipS(a.tipo==='Abastecimento'?'info':a.tipo==='Entrada'?'ok':'warn',H(a.tipo))}</td><td class="small">${e?`<b class="mono">${H(e.codigo)}</b>`:H(t?t.nome:'—')}</td><td class="small">${H(a.comb)}</td><td class="r num">${nf(a.qtd,1)} ${(COMB[a.comb]||{un:''}).un}</td><td class="r num">${a.leitura!=null?nf(a.leitura):''}</td><td class="small">${H(a.origem||'')}${a.nf?' · NF '+H(a.nf):''}${a.fornecedor?' · '+H(a.fornecedor):''}</td><td class="r num">${brl(a.valor)}</td><td class="small">${H(a.resp||'')}</td></tr>`;}).join('')||'<tr><td colspan="9" class="empty">Nenhum lançamento no período.</td></tr>'}</tbody></table></div></section>`;
+  <div class="tw"><table><thead><tr><th>Data</th><th>Lançamento</th><th>Equipamento / tanque</th><th>Combustível</th><th class="r">Quantidade</th><th class="r">Leitura</th><th>Origem / NF</th><th class="r">Valor</th><th>Responsável</th><th>Fotos</th></tr></thead><tbody>
+  ${lanc.map(a=>{const e=eqById(a.equipId),t=tqById(a.tanqueId);return `<tr><td class="small">${fmtDT(a.data)}</td><td>${chipS(a.tipo==='Abastecimento'?'info':a.tipo==='Entrada'?'ok':'warn',H(a.tipo))}</td><td class="small">${e?`<b class="mono">${H(e.codigo)}</b>`:H(t?t.nome:'—')}</td><td class="small">${H(a.comb)}</td><td class="r num">${nf(a.qtd,1)} ${(COMB[a.comb]||{un:''}).un}</td><td class="r num">${a.leitura!=null?nf(a.leitura):''}</td><td class="small">${H(a.origem||'')}${a.nf?' · NF '+H(a.nf):''}${a.fornecedor?' · '+H(a.fornecedor):''}</td><td class="r num">${brl(a.valor)}</td><td class="small">${H(a.resp||'')}</td><td>${a.fotos?`<button class="btn sm" data-fx="fotosVer" data-id="${H(a.id)}">📷 ${nf(a.fotos)}</button>`:''}</td></tr>`;}).join('')||'<tr><td colspan="10" class="empty">Nenhum lançamento no período.</td></tr>'}</tbody></table></div></section>`;
 };
 function tqPadrao(){if(S.tanques.length)return;S.tanques.push({id:'S500',nome:'Tanque Diesel S500',comb:'Diesel S500',cap:7500,saldo:0,custoMedio:0,min:0.2},{id:'S10',nome:'Tanque Diesel S10',comb:'Diesel S10',cap:3000,saldo:0,custoMedio:0,min:0.2},{id:'P20',nome:'GLP P20 (cilindros)',comb:'GLP P20',cap:20,saldo:0,vazios:0,custoMedio:0,min:0.2});
   toast('Tanques criados. Agora faça a “Medição” de cada um para registrar o saldo atual.');refresh();}
@@ -1491,6 +1494,7 @@ function osDrawer(id){openDrawer(()=>{const o=osById(id);if(!o)return '';const e
   <div class="dbody"><div class="row">${o.status==='Aberta'||o.status==='Aguardando peça'?`<button class="btn pri" data-fx="osIniciar" data-id="${o.id}">Iniciar serviço</button>`:''}${o.status==='Em execução'?`<button class="btn" data-fx="osAguardar" data-id="${o.id}">Aguardando peça</button>`:''}${ab?`<button class="btn pri" data-fx="osConcluir" data-id="${o.id}">Concluir OS</button><button class="btn" data-fx="osEditar" data-id="${o.id}">Editar</button><button class="btn danger" data-fx="osCancelar" data-id="${o.id}">Cancelar OS</button>`:''}</div>
   <section class="panel"><div class="pbody facts"><div><small>Equipamento</small><b><a href="#" data-fx="eqVer" data-id="${e?e.id:''}">${H(eqLabel(e))}</a></b></div><div><small>Leitura na abertura</small><b>${o.leitura!=null?nf(o.leitura)+' '+med(e):'—'}</b></div><div><small>Executor</small><b>${H((o.executor||'')+(o.responsavel?' · '+o.responsavel:''))}</b></div><div><small>Início</small><b>${fmtDT(o.inicio)}</b></div><div><small>Conclusão</small><b>${fmtDT(o.fim)}</b></div><div><small>Custo total</small><b>${brl(osCusto(o))}</b></div></div>
   <div class="pbody" style="padding-top:0"><b>Descrição:</b> ${H(o.descricao)}${o.solucao?`<br><b>Serviço realizado:</b> ${H(o.solucao)}`:''}</div></section>
+  ${o.fotos||Array.isArray(FOTOS[o.id])&&FOTOS[o.id].length?`<section class="panel"><header><h2>Fotos (${nf(o.fotos||0)})</h2><span class="hint">Tiradas pelo app de campo · clique para ampliar</span></header><div class="pbody">${fotosHtml(o.id,o.fotos)}</div></section>`:''}
   <section class="panel"><header><h2>Peças e materiais</h2>${ab?`<button class="btn sm pri" data-fx="osPeca" data-id="${o.id}">+ Peça do almoxarifado</button><button class="btn sm" data-fx="osPecaExt" data-id="${o.id}">+ Comprada direto</button>`:''}</header>
   <div class="tw"><table><thead><tr><th>Item</th><th class="r">Qtd.</th><th class="r">Custo unit.</th><th class="r">Total</th><th>Origem</th></tr></thead><tbody>
   ${(o.pecas||[]).map(p=>`<tr><td>${H(p.desc)}</td><td class="r num">${nf(p.qtd,2)} ${H(p.un||'')}</td><td class="r num">${brl(p.custo)}</td><td class="r num">${brl(p.qtd*p.custo)}</td><td class="small">${p.itemId?'Almoxarifado':'Compra direta'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Nenhuma peça lançada.</td></tr>'}
@@ -1520,6 +1524,7 @@ function osPrint(id){const o=osById(id),e=eqById(o.equipId);const rows=(o.pecas|
   printDoc(docHead('Ordem de Serviço de Manutenção',o.id,o.tipo+' · '+o.prioridade)+`<div class="dgrid">${dF('Equipamento',e?e.codigo:'')}${dF('Tipo / modelo',e?[e.tipo,e.marca,e.modelo].filter(Boolean).join(' '):'')}${dF('Placa / série',e?e.placa:'')}${dF('Abertura',fmtDT(o.abertura))}${dF('Aberta por',o.abertoPor)}${dF('Horímetro / km',o.leitura!=null?nf(o.leitura):'')}${dF('Executor',o.executor)}${dF('Mecânico / oficina',o.responsavel)}${dF('Máquina parada',o.parada?'Sim':'Não')}</div>
   <div class="dbox"><small>Defeito / serviço solicitado</small><div>${H(o.descricao)}</div></div><h3>Peças e materiais</h3><table class="dtab"><thead><tr><th>Descrição</th><th style="width:90px">Qtd.</th><th style="width:100px">Unit.</th><th style="width:100px">Total</th></tr></thead><tbody>${rows}</tbody></table>
   <h3>Preencher na execução</h3><div class="dgrid">${dF('Início','')}${dF('Fim','')}${dF('Horímetro na entrega','')}</div><div class="dbox"><small>Serviço realizado</small><div>${H(o.solucao||'')}</div></div>
+  ${Array.isArray(FOTOS[o.id])&&FOTOS[o.id].length?`<h3>Fotos</h3><div class="pdocfotos">${FOTOS[o.id].slice(0,6).map(f=>`<img src="${f.img}" alt="">`).join('')}</div>`:''}
   <div class="dchk">${['Teste de funcionamento feito','Vazamentos conferidos','Área limpa e ferramentas recolhidas','Peças trocadas separadas para descarte'].map(x=>`<span>☐ ${x}</span>`).join('')}</div>`+sigs(['Mecânico','Supervisor de manutenção','Operador (recebeu a máquina)']));}
 
 /* ================= PNEUS ================= */
@@ -1700,7 +1705,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-fx]');if(!
     pnTela:()=>{fxPnEq=id;closeAll();go('pneus');},pnNovo,pnTrocar:()=>pnTrocar(id,b.dataset.pos),pnRecap:()=>pnSet(id,'Recapagem','Enviado para recapagem'),pnSucata:()=>pnSet(id,'Sucata','Enviado para sucata'),pnVoltou:()=>pnVoltou(id),pnSulco:()=>pnSulco(id),pnHist:()=>pnHist(id),
     itNovo,itEdit:()=>itEdit(id),itEntrada:()=>itEntrada(id),itSaida:()=>itSaida(id),itAjuste:()=>itAjuste(id),itVer:()=>itVer(id),itSCMin,
     scNova:()=>scNova(),scVer:()=>scDrawer(id),scTab:()=>{fxScTab=id;render();},scAddItem:()=>scAddItem(id),scRemItem:()=>{const x=scById(id);x.itens.splice(Number(b.dataset.k),1);x.vencedora=null;refresh();},scCot:()=>scCot(id),scEscolher:()=>scEscolher(id,b.dataset.k),
-    scAprovar:()=>scAprovar(id),scReprovar:()=>scReprovar(id),scCancelar:()=>scCancelar(id),pcEmitir:()=>pcEmitir(id),pcPrint:()=>pcPrint(id),scReceber:()=>scReceber(id),nfeImp:()=>nfeAbrir(id),fnNovo,cfgEdit};
+    scAprovar:()=>scAprovar(id),scReprovar:()=>scReprovar(id),scCancelar:()=>scCancelar(id),pcEmitir:()=>pcEmitir(id),pcPrint:()=>pcPrint(id),scReceber:()=>scReceber(id),nfeImp:()=>nfeAbrir(id),fotosVer:()=>fotosVer(id),fotoDel:()=>fotoDel(id,b.dataset.ref),fnNovo,cfgEdit};
   if(A[fx]){e.stopPropagation();A[fx]();}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='fxAbEq'){fxAbEq=t.value;render();}if(t.id==='fxAbPer'){fxAbPer=+t.value;render();}if(t.id==='fxPnEq'){fxPnEq=t.value;render();}if(t.id==='fxItCat'){fxItCat=t.value;render();}});
 let fxQT;document.addEventListener('input',e=>{const t=e.target;if(t.id==='fxEqQ'||t.id==='fxItQ'){clearTimeout(fxQT);fxQT=setTimeout(()=>{if(t.id==='fxEqQ')fxEqQ=t.value;else fxItQ=t.value;const pos=t.selectionStart;render();const n=$('#'+t.id);if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(_){}}},250);}});
@@ -1793,6 +1798,21 @@ document.addEventListener('input',e=>{const t=e.target;if(!NFE||t.dataset.nfe!==
 document.addEventListener('click',e=>{const b=e.target.closest('[data-nfego]');if(!b||!NFE)return;if(b.dataset.nfego==='arquivo'){NFE={scId:NFE.scId,step:'arquivo'};paintDrawer();}else if(b.dataset.nfego==='confirmar')nfeConfirmar();});
 document.addEventListener('dragover',e=>{const d=e.target.closest&&e.target.closest('[data-nfedrop]');if(d){e.preventDefault();d.classList.add('over');}});
 document.addEventListener('drop',e=>{const d=e.target.closest&&e.target.closest('[data-nfedrop]');if(d){e.preventDefault();d.classList.remove('over');nfeCarregar(e.dataTransfer.files[0]);}});
+
+
+/* ================= FOTOS (enviadas pelo app de campo) ================= */
+const FOTOS={};
+function fotosLoad(ref){if(FOTOS[ref]||!db)return;FOTOS[ref]='...';db.collection('fotos').where('ref','==',ref).get().then(s=>{FOTOS[ref]=s.docs.map(d=>Object.assign(d.data(),{_k:d.id})).sort((a,b)=>tt(a.data)-tt(b.data));paintDrawer();}).catch(e=>{console.error(e);FOTOS[ref]=[];paintDrawer();toast('Não consegui carregar as fotos');});}
+function fotosHtml(ref,n){const L=FOTOS[ref];if(!L||L==='...'){if(!n)return '<div class="muted small">Nenhuma foto.</div>';fotosLoad(ref);return '<div class="muted small">Carregando fotos…</div>';}
+  if(!L.length)return '<div class="muted small">Nenhuma foto.</div>';const adm=ME&&ME.perfil==='admin';
+  return `<div class="fgal">${L.map((f,i)=>`<figure><img src="${f.img}" loading="lazy" alt="Foto ${i+1}" data-fzoom="${H(ref)}" data-i="${i}"><figcaption><b>${H(f.etapa||'')}</b><br><span class="muted">${fmtDT(f.data)} · ${H(f.por||'')}</span></figcaption>${adm?`<button class="btn sm danger del" data-fx="fotoDel" data-id="${H(f._k)}" data-ref="${H(ref)}" title="Apagar foto">✕</button>`:''}</figure>`).join('')}</div>`;}
+function fotosVer(id){const a=S.abast.find(x=>x.id===id);if(!a)return;const e=eqById(a.equipId);openDrawer(()=>`<header><div style="flex:1"><div class="muted small">${H(a.tipo)} · ${fmtDT(a.data)} · ${H(a.resp||'')}</div><h2>${H(e?e.codigo:a.id)} · ${nf(a.qtd,1)} ${(COMB[a.comb]||{un:''}).un}</h2><div class="small">${a.leitura!=null?'Leitura '+nf(a.leitura)+' · ':''}${H(a.origem||'')}${a.obs?' · '+H(a.obs):''}</div></div><button class="btn ghost" data-act="close" aria-label="Fechar">✕</button></header>
+  <div class="dbody"><section class="panel"><header><h2>Fotos do abastecimento ${H(a.id)}</h2></header><div class="pbody">${fotosHtml(a.id,a.fotos)}</div></section></div>`);}
+let fotoDelArm=null;
+function fotoDel(k,ref){if(fotoDelArm!==k){fotoDelArm=k;toast('Clique no ✕ de novo para apagar a foto');setTimeout(()=>{if(fotoDelArm===k)fotoDelArm=null;},5000);return;}fotoDelArm=null;
+  const b=db.batch();b.delete(db.collection('fotos').doc(k));b.commit().then(()=>{FOTOS[ref]=(FOTOS[ref]||[]).filter(f=>f._k!==k);const o=S.os.find(x=>x.id===ref)||S.abast.find(x=>x.id===ref);if(o){o.fotos=Math.max(0,(Number(o.fotos)||1)-1);}log(ref,'Foto apagada');refresh();paintDrawer();toast('Foto apagada');}).catch(e=>toast('Não foi possível apagar: '+e.message));}
+document.addEventListener('click',e=>{const im=e.target.closest('[data-fzoom]');if(im){const f=(FOTOS[im.dataset.fzoom]||[])[Number(im.dataset.i)];if(!f)return;const z=document.createElement('div');z.className='fzoom';z.innerHTML=`<img src="${f.img}" alt="Foto"><div>${H([f.etapa,fmtDT(f.data),f.por].filter(Boolean).join(' · '))} · clique para fechar</div>`;z.addEventListener('click',()=>z.remove());document.body.appendChild(z);return;}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const z=document.querySelector('.fzoom');if(z){z.remove();e.stopPropagation();}}},true);
 
 /* ============ eventos ============ */
 document.addEventListener('click',e=>{
